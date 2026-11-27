@@ -61,6 +61,7 @@ export function WorkHeader({
                 {c.project ? <ProjectIcon name={c.project.name} src={c.project.iconUrl} size={16} /> : null}
                 {Icon ? <Icon size={16} aria-hidden="true" /> : null}
                 <span>{c.label}</span>
+                {last && count != null ? <span className="nv-count is-head">{count}</span> : null}
               </>
             );
             return (
@@ -80,7 +81,6 @@ export function WorkHeader({
           })}
         </ol>
       </nav>
-      {count != null ? <span className="nv-count is-head">{count}</span> : null}
       {actions ? <div className="nv-workhead-actions">{actions}</div> : null}
     </header>
   );

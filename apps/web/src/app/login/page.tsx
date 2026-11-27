@@ -3,10 +3,10 @@
 import { useEffect, useId, useState, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
-import { Check, Eye, EyeOff, Hexagon, MessageCircle, Send } from "lucide-react";
+import { ArrowRight, ArrowUpRight, Check, Eye, EyeOff, Hexagon, Lock, Mail, MessageCircle, Send } from "lucide-react";
 import { Field } from "@/components/ui/Field";
 import { safeRedirectPath } from "@/lib/safe-path";
-import { LoginStage } from "@/components/auth/LoginStage";
+import { LoginBrand, LoginStage } from "@/components/auth/LoginStage";
 import { InviteLoginPanel } from "@/components/auth/InviteLoginPanel";
 
 function LoginForm() {
@@ -159,13 +159,12 @@ function LoginForm() {
 
   return (
     <div className="nv-login wv-login">
-      {/* 小围空间登录页（T19，按 Miora 稿）：左侧主视觉 + 品牌文案，右侧奶油底上的白色登录卡片 */}
+      {/* 小围空间登录页（11-26 按 Weavi 登录稿）：小围铺满全屏，右侧浮一张半透明圆角卡片；浅色 / 深色跟随主题 */}
       <LoginStage />
 
       <main className="wv-login-side">
-        <span className="wv-login-blob is-1" aria-hidden="true" />
-        <span className="wv-login-blob is-2" aria-hidden="true" />
         <div className="wv-login-card">
+          <LoginBrand />
           <h1 className="wv-login-title">{opts?.enterprise ? `登录 ${opts.enterprise.name}` : "欢迎回来"}</h1>
           <p className="wv-login-sub">{opts?.enterprise ? "使用企业成员账号登录小围空间" : "登录小围空间，继续推进项目"}</p>
           {opts?.unknownOrg ? (
@@ -256,9 +255,11 @@ function LoginForm() {
                 <label className="label" htmlFor={`${baseId}-account`}>
                   邮箱 / 手机号
                 </label>
+                <div className="relative">
+                <Mail size={17} className="wv-login-ico" aria-hidden="true" />
                 <input
                   id={`${baseId}-account`}
-                  className="input"
+                  className="input has-ico"
                   placeholder="请输入邮箱或手机号"
                   value={account}
                   onChange={(e) => setAccount(e.target.value)}
@@ -266,6 +267,7 @@ function LoginForm() {
                   aria-required
                   required
                 />
+                </div>
               </div>
 
               <div className="field">
@@ -273,9 +275,10 @@ function LoginForm() {
                   密码
                 </label>
                 <div className="relative">
+                  <Lock size={17} className="wv-login-ico" aria-hidden="true" />
                   <input
                     id={`${baseId}-password`}
-                    className="input pr-12"
+                    className="input has-ico pr-12"
                     type={showPwd ? "text" : "password"}
                     placeholder="请输入登录密码"
                     value={password}
@@ -311,6 +314,7 @@ function LoginForm() {
 
               <button type="submit" className="btn-primary wv-login-btn w-full" disabled={loading} aria-busy={loading || undefined}>
                 {loading ? "登录中…" : "登录"}
+                {loading ? null : <ArrowRight size={17} className="wv-login-arrow" aria-hidden="true" />}
               </button>
             </form>
           )}
@@ -349,6 +353,14 @@ function LoginForm() {
                   <span>只读 · 演示数据</span>
                 </button>
               ) : null}
+              {/* 11-25 部署时配置的额外入口（LOGIN_ENTRY_LINKS），比如另一套独立部署的版本 */}
+              {(opts?.links || []).map((l) => (
+                <a key={l.url} className="wv-login-guest wv-login-link" href={l.url}>
+                  <ArrowUpRight size={15} aria-hidden="true" />
+                  {`进入${/^[A-Za-z0-9]/.test(l.label) ? " " : ""}${l.label}`}
+                  {l.note ? <span>{l.note}</span> : null}
+                </a>
+              ))}
             </>
           )}
           {feishuMsg ? (
@@ -371,6 +383,7 @@ type LoginOptions = {
   email: boolean;
   sms: boolean;
   guestDemo?: boolean;
+  links?: { label: string; url: string; note: string }[];
 };
 
 const SSO_KINDS = [

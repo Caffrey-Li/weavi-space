@@ -5,7 +5,7 @@ import { ReqStagesProvider, useFlowMode, type ClientFlows } from "@/components/r
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { ChevronDown, Info, Menu, MoreHorizontal, PanelLeft, Search } from "lucide-react";
+import { Bug, ChevronDown, FolderKanban, Info, Menu, MoreHorizontal, PanelLeft, Plus, Search, Sparkles, SquarePen } from "lucide-react";
 import { Sidebar, type NavCounts, type NavProject } from "./Sidebar";
 import { AppRail } from "./AppRail";
 import { CrumbsContext, Crumbs, type Crumb, type NavOverride } from "./PageContext";
@@ -27,6 +27,8 @@ import { ShellContext } from "./WorkHeader";
 import { HelpPanel } from "./HelpPanel";
 import { NAV_ICONS, iconForPath } from "./navIcons";
 import type { ProductNavData } from "@/components/products/ProductNav";
+import { Avatar } from "@/components/ui/Avatar";
+import { XiaoweiPanel, XIAOWEI_TOGGLE } from "@/components/ai/XiaoweiPanel";
 
 /** 页面没有声明面包屑时，按路径给出默认位置 */
 const DEFAULT_CRUMBS: { prefix: string; label: string; exact?: boolean }[] = [
@@ -62,6 +64,19 @@ function RequirementSearch({ project }: { project?: NavProject }) {
   const router = useRouter();
   const pathname = usePathname();
   const [query, setQuery] = useState("");
+  const inputRef = useRef<HTMLInputElement>(null);
+  // ⌘K / Ctrl+K 聚焦搜索
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        inputRef.current?.focus();
+        inputRef.current?.select();
+      }
+    }
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, []);
   const inDocs = pathname === "/docs" || pathname.startsWith("/docs/");
   return (
     <form
@@ -76,12 +91,15 @@ function RequirementSearch({ project }: { project?: NavProject }) {
     >
       <Search size={14} aria-hidden="true" />
       <input
+        ref={inputRef}
         type="search"
         value={query}
         onChange={(e) => setQuery(e.target.value)}
-        placeholder={inDocs ? "搜索文档标题和内容，回车查看结果" : "搜索需求标题，回车在需求池查看结果"}
+        placeholder={inDocs ? "搜索文档标题和内容…" : project ? `在「${project.name}」里搜索需求…` : "搜索需求标题…"}
         aria-label={inDocs ? "搜索文档标题和内容" : project ? `在「${project.name}」需求池中搜索标题` : "搜索需求标题，回车在需求池查看结果"}
+        aria-keyshortcuts="Meta+K Control+K"
       />
+      <kbd className="nv-gsearch-kbd" aria-hidden="true">⌘ K</kbd>
     </form>
   );
 }
@@ -149,6 +167,70 @@ function ProjectMoreMenu({ project }: { project: NavProject }) {
           >
             复制项目链接
           </button>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/** 全局栏的空间切换：在项目里显示当前项目，否则是「全部项目」；菜单里切到其他项目（保持当前标签） */
+function SpaceSwitch({ project, projects }: { project: NavProject | null; projects: NavProject[] }) {
+  const { open, setOpen, ref } = usePopover();
+  const id = useId();
+  const pathname = usePathname();
+  const tab = project ? projectTabFor(pathname) : "";
+  return (
+    <div className="nv-space-wrap" ref={ref}>
+      <button type="button" className="nv-space" aria-haspopup="menu" aria-expanded={open} aria-controls={open ? id : undefined} onClick={() => setOpen((v) => !v)}>
+        {project ? <ProjectIcon name={project.name} src={project.iconUrl} size={18} /> : <FolderKanban size={15} aria-hidden="true" />}
+        <span className="truncate">{project ? project.name : "全部项目"}</span>
+        <ChevronDown size={14} aria-hidden="true" />
+      </button>
+      {open ? (
+        <div id={id} role="menu" className="nv-menu nv-space-menu">
+          <div className="nv-menu-label">切换项目</div>
+          {projects.map((p) => (
+            <Link key={p.id} role="menuitem" href={`/projects/${p.id}${tab}`} className={`nv-menu-item${p.id === project?.id ? " is-current" : ""}`} onClick={() => setOpen(false)}>
+              <ProjectIcon name={p.name} src={p.iconUrl} size={16} />
+              <span className="truncate">{p.name}</span>
+            </Link>
+          ))}
+          {projects.length ? <div className="nv-menu-sep" role="separator" /> : null}
+          <Link role="menuitem" href="/projects" className="nv-menu-item" onClick={() => setOpen(false)}>
+            全部项目
+          </Link>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/** 全局栏「+ 新建」：新建需求 / 新建 Bug（在项目里时默认带上该项目） */
+function CreateMenu({ projectId, canCreate, canCreateBug }: { projectId?: string | null; canCreate?: boolean; canCreateBug?: boolean }) {
+  const { open, setOpen, ref } = usePopover();
+  const id = useId();
+  if (!canCreate && !canCreateBug) return null;
+  const q = projectId ? `?project=${encodeURIComponent(projectId)}` : "";
+  return (
+    <div className="nv-help-wrap" ref={ref}>
+      <button type="button" className="btn-primary nv-create-btn" aria-haspopup="menu" aria-expanded={open} aria-controls={open ? id : undefined} onClick={() => setOpen((v) => !v)}>
+        <Plus size={16} aria-hidden="true" />
+        新建
+      </button>
+      {open ? (
+        <div id={id} role="menu" className="nv-menu nv-create-menu">
+          {canCreate ? (
+            <Link role="menuitem" href={`/requirements/new${q}`} className="nv-menu-item" onClick={() => setOpen(false)}>
+              <SquarePen size={15} aria-hidden="true" />
+              新建需求
+            </Link>
+          ) : null}
+          {canCreateBug ? (
+            <Link role="menuitem" href={`/bugs/new${q}`} className="nv-menu-item" onClick={() => setOpen(false)}>
+              <Bug size={15} aria-hidden="true" />
+              新建 Bug
+            </Link>
+          ) : null}
         </div>
       ) : null}
     </div>
@@ -289,8 +371,11 @@ export function AppShell({
   isEntAdmin,
   labels,
   flows,
+  me,
   children,
 }: {
+  /** 当前登录的人：全局栏头像、小围问候 */
+  me?: { name: string; avatarUrl: string | null };
   /** 研发流程（T41）：本人企业的停用状态、显示名称，以及和它不同的项目 */
   flows?: ClientFlows;
   roleLabel?: string;
@@ -370,6 +455,45 @@ export function AppShell({
 
   const shellCtx = useMemo(() => ({ collapsed, toggleCollapse }), [collapsed, toggleCollapse]);
 
+  // 右侧小围面板：全局栏「问小围」、⌘J，或页面里发 XIAOWEI_TOGGLE 事件；开关状态记在本机
+  const [xwOpen, setXwOpen] = useState(false);
+  const setXw = useCallback((v: boolean | ((x: boolean) => boolean)) => {
+    setXwOpen((cur) => {
+      const next = typeof v === "function" ? v(cur) : v;
+      try {
+        window.localStorage.setItem("pm-xw-open", next ? "1" : "0");
+      } catch {
+        /* 忽略 */
+      }
+      return next;
+    });
+  }, []);
+  useEffect(() => {
+    try {
+      if (window.localStorage.getItem("pm-xw-open") === "1" && window.matchMedia("(min-width: 1280px)").matches) setXwOpen(true);
+    } catch {
+      /* 忽略 */
+    }
+    function onToggle(e: Event) {
+      const d = (e as CustomEvent<boolean | undefined>).detail;
+      setXw((cur) => (typeof d === "boolean" ? d : !cur));
+    }
+    function onKey(e: KeyboardEvent) {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "j") {
+        e.preventDefault();
+        setXw((cur) => !cur);
+      }
+    }
+    window.addEventListener(XIAOWEI_TOGGLE, onToggle);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener(XIAOWEI_TOGGLE, onToggle);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [setXw]);
+  // AI 页面本身就是对话，不再叠一个面板
+  const xwAllowed = section !== "ai";
+
   const expandButton = collapsed ? (
     <button type="button" className="icon-button nv-expand" aria-label="展开侧栏" title="展开侧栏 [" onClick={toggleCollapse}>
       <PanelLeft size={16} />
@@ -382,7 +506,7 @@ export function AppShell({
       <ConfirmProvider>
         <CrumbsContext.Provider value={ctx}>
           <ShellContext.Provider value={shellCtx}>
-          <div className="nv-app">
+          <div className={`nv-app${xwOpen && xwAllowed ? " has-xw" : ""}`}>
             <header className="nv-globalbar">
               <button
                 type="button"
@@ -405,10 +529,30 @@ export function AppShell({
                 </span>
                 <span className="nv-workspace-name">{system?.name || "小围空间"}</span>
               </Link>
+              <SpaceSwitch project={project} projects={projects} />
               <RequirementSearch project={project ?? undefined} />
               <div className="nv-globalbar-right">
+                {xwAllowed ? (
+                  <button
+                    type="button"
+                    className={`nv-ask-xw${xwOpen ? " is-on" : ""}`}
+                    aria-pressed={xwOpen}
+                    aria-keyshortcuts="Meta+J Control+J"
+                    onClick={() => setXw((v) => !v)}
+                  >
+                    <Sparkles size={15} aria-hidden="true" />
+                    问小围
+                    <kbd aria-hidden="true">⌘ J</kbd>
+                  </button>
+                ) : null}
+                <CreateMenu projectId={projectId} canCreate={canCreate} canCreateBug={canCreateBug} />
                 <NotificationBell />
                 <HelpMenu />
+                {me ? (
+                  <Link href="/settings" className="nv-me" aria-label={`${me.name} · 账号设置`} title={`${me.name} · 账号设置`}>
+                    <Avatar name={me.name} src={me.avatarUrl} size={30} />
+                  </Link>
+                ) : null}
               </div>
             </header>
             <div className="nv-body">
@@ -452,6 +596,7 @@ export function AppShell({
                   <div className="app-scroll">{children}</div>
                 </main>
               </div>
+              {xwAllowed ? <XiaoweiPanel open={xwOpen} onClose={() => setXw(false)} userName={me?.name} project={project ? { id: project.id, name: project.name } : null} /> : null}
             </div>
           </div>
           </ShellContext.Provider>

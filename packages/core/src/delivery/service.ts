@@ -15,7 +15,7 @@ import { bugWhere, getAccess, requirementWhere } from "../access";
 import { skillPrompt } from "../skills/service";
 import { wikiStyleFor } from "../skills/wiki-style";
 import { ExtractError, attachmentsText } from "./extract";
-import { featureItems, applyBlockOp, blockIndexOf, blockPreview, blocksForAi, featureCodes, mdToHtml, openQuestions, splitBlocks, stripFence } from "./blocks";
+import { featureItems, applyBlockOp, blockIndexOf, blockPreview, blocksForAi, featureCodes, mdToHtml, openQuestions, pendingMarks, splitBlocks, stripFence, unresolved } from "./blocks";
 import { TestError, devState, finalizeRun, manualBulk, manualResult, saveScripts, setAutoRun, startRun, stopRun, testSetup, testView, voidRun, withReport } from "./testing";
 import { casesForAi, casesJson, casesSummary, cleanCase, coverage, dedupeCodes, parseCasesBody, sanitizeCases, stepText, type TestCase } from "../shared/testcases";
 
@@ -46,12 +46,14 @@ class DeliveryError extends Error {
   constructor(
     message: string,
     public status = 400,
+    public extra: Record<string, unknown> = {},
   ) {
     super(message);
   }
 }
 const fail = (e: unknown) => {
-  if (e instanceof DeliveryError || e instanceof TestError) return result({ error: e.message }, { status: e.status });
+  if (e instanceof DeliveryError) return result({ error: e.message, ...e.extra }, { status: e.status });
+  if (e instanceof TestError) return result({ error: e.message }, { status: e.status });
   console.error("[需求交付]", e);
   return result({ error: "操作失败，请稍后重试" }, { status: 500 });
 };
@@ -63,7 +65,8 @@ const PRD_TASK = "按「新建 PRD」模式，根据原始材料直接写出完�
 const CASES_TASK = "按「生成测试用例」的覆盖规则，根据已确认的 PRD 设计测试用例；输出格式以文末系统追加的要求为准（JSON，不要表格和 YAML）。";
 
 const PRD_FORMAT =
-  "\n\n输出要求（系统追加，必须遵守）：只输出 PRD 正文，用 Markdown；不要写文档标题（系统会加），不要前言和结束语。功能清单里每个功能点编号写成 F-01、F-02…，后面的规则、验收标准引用这些编号。最后一节的标题必须是「待确认问题」，每个问题一行列表；没有就写「无」。";
+  "\n\n输出要求（系统追加，必须遵守）：只输出 PRD 正文，用 Markdown；不要写文档标题（系统会加），不要前言和结束语。功能清单里每个功能点编号写成 F-01、F-02…，后面的规则、验收标准引用这些编号。最后一节的标题必须是「待确认问题」，每个问题一行列表，按 Q1、Q2… 编号，写成「Q1：问题（关联：章节号 章节名）」；没有就写「无」。" +
+  "正文里和某个待确认问题有关、暂时按推测写的地方，紧跟着写标记【待确认 Q1】（编号对应问题），方便用户定位；除了这种标记，正文其他地方不要出现「待确认」。";
 
 const CASE_FORMAT =
   '每条用例：{"code":"TC-01","title":"用例标题","feature":"F-01","priority":"P0|P1|P2|P3","mode":"auto|manual","precondition":"前置条件","steps":[{"action":"goto|click|fill|select|press|wait|expectText|expectUrl|expectVisible|note","target":"","value":""}],"expected":"预期结果"}。' +
@@ -79,6 +82,7 @@ const PRD_CHAT = `你是小围，正在帮用户修改一份 PRD（产品需求�
 - 需要改文档时（用户提出修改，或回答了待确认问题），先用一两句话说明要改什么，然后在回复最后输出一个 \`\`\`suggestions 代码块，内容是 JSON 数组，每项：{"title":"简短说明，如：3.2 二维码有效期","op":"replace|insert_after|delete","block":"B12","markdown":"新内容（Markdown）"}。replace 用新内容整块替换；insert_after 在该块后插入；delete 删除该块（不需要 markdown）。
 - 列表是一个块：只改列表里的一条，也要用 replace 给出整份新列表。
 - 用户回答了「待确认问题」里的问题后，同时建议把这个问题从待确认问题列表里去掉；全部回答完就把列表改成「无」。
+- 正文里的「待确认 Q1」标签对应第 1 个待确认问题：这个问题回答后，相关块用 replace 给出按答案改好、并去掉标签的新内容（新内容里不要再写【待确认 Q1】）。
 - 只引用存在的块号，一次最多 8 条；不要在 suggestions 之外重复贴出整段新内容。
 - 不要编造用户没说过的业务规则，拿不准就问。`;
 
@@ -186,7 +190,7 @@ export async function getDelivery(session: SessionUser, pageId: string) {
       canEdit,
       canStart: canEdit,
       source: source ? { id: source.id, title: source.title, chars: docPlainText(source.body).replace(/\s/g, "").length } : null,
-      prd: prd ? { ...pageInfo(prd), openQuestions: openQuestions(prd.body), features } : null,
+      prd: prd ? { ...pageInfo(prd), openQuestions: openQuestions(prd.body), pendingMarks: pendingMarks(prd.body), features } : null,
       cases: cases ? { ...pageInfo(cases), summary: casesSummary(list), coverage: coverage(features, list) } : null,
       tests: d.casesPageId ? await testView(d) : null,
       // 11-23 步骤条：PRD 确认后就看实现需求的开发 / 上线进度（开发和写用例并行，不用等用例）
@@ -507,11 +511,14 @@ async function runPrd(session: SessionUser, id: string, source: DocPage, prompt:
     await publishVersion(session, prd.id, prd.title || title, html, d.prdPageId ? "重新生成 PRD" : "生成 PRD");
     await prisma.delivery.update({ where: { id }, data: { prdPageId: prd.id, prdStatus: "draft", error: null, jobStartedAt: null, jobProgress: Prisma.DbNull } });
     const qs = openQuestions(html);
+    const marks = pendingMarks(html);
     const feats = featureCodes(html);
     const cut = out.finishReason === "length" || out.finishReason === "max_tokens" ? "\n\n注意：模型写到输出上限停下了，PRD 末尾可能不完整，可以让我补全，或者精简材料后重新生成。" : "";
     const summary =
       `PRD 已生成：${feats.length} 个功能点。` +
-      (qs.length ? `有 ${qs.length} 个问题需要你确认：\n${qs.map((q, i) => `${i + 1}. ${q}`).join("\n")}\n\n直接在下面回答就行，我会给出对应的修改建议。` : "没有待确认的问题，看一遍没问题就可以「确认 PRD」。") +
+      (qs.length
+        ? `有 ${qs.length} 个问题需要你确认：\n${qs.map((q, i) => `${i + 1}. ${q}`).join("\n")}\n\n${marks.length ? `正文里 ${marks.length} 处相关内容已用黄色「待确认」标签标出。` : ""}直接在下面回答就行，我会给出对应的修改建议。`
+        : "没有待确认的问题，看一遍没问题就可以「确认 PRD」。") +
       cut;
     await prisma.deliveryMessage.create({ data: { deliveryId: id, stage: "prd", role: "assistant", content: summary } });
     await notifyDone(session.id, `PRD 已生成：${source.title}`, `/docs/${source.projectId}/pages/${prd.id}`, summary);
@@ -951,6 +958,10 @@ async function confirm(session: SessionUser, d: Delivery, body: Record<string, u
   const now = new Date();
   if (stage === "prd") {
     if (d.prdStatus !== "draft") throw new DeliveryError("现在不能确认 PRD");
+    // 11-26：还有待确认问题或正文里的待确认标签时，先提示；用户看过后带 force 再确认
+    const left = unresolved(page.body);
+    if (left.count && body.force !== true)
+      throw new DeliveryError(`还有 ${left.count} 个待确认的地方没有处理`, 409, { code: "open_questions", questions: left.questions, marks: left.marks });
     await prisma.delivery.update({ where: { id: d.id }, data: { prdStatus: "confirmed", prdConfirmedVersion: page.version, prdConfirmedAt: now, prdConfirmedById: session.id } });
   } else {
     if (d.casesStatus !== "draft") throw new DeliveryError("现在不能确认用例");

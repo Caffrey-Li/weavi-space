@@ -4,6 +4,7 @@ import { SkillFilesInput, type SkillFile } from "./SkillFilesInput";
 import { READ_SCOPES, SCOPE_LABEL as SCOPE_NAMES } from "@pm-collab/core/api-tokens/scopes";
 import { useCallback, useEffect, useId, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { Copy, Plus, Upload } from "lucide-react";
 import { Modal, ModalCancelButton } from "@/components/ui/Modal";
 import { RouteTabs } from "@/components/ui/RouteTabs";
@@ -290,6 +291,7 @@ function UseSkillModal({ skill, opts, spaces, onClose }: { skill: Skill | null; 
 
 function UseSkillForm({ skill, opts, spaces }: { skill: Skill; opts: Opt[]; spaces: Space[] }) {
   const toast = useToast();
+  const router = useRouter();
   const id = useId();
   const okOpts = opts.filter((o) => !o.disabled);
   const [pick, setPick] = useState("");
@@ -309,6 +311,12 @@ function UseSkillForm({ skill, opts, spaces }: { skill: Skill; opts: Opt[]; spac
     const d = await r.json().catch(() => ({}));
     setBusy(false);
     if (!r.ok) return toast.error(d.error || "执行失败");
+    // 11-26：存到文档空间时文档已经建好，正文在文档里实时生成，直接打开文档看
+    if (d.generating && d.href) {
+      toast.success(`已新建「${d.title}」，正文会实时写进文档`);
+      router.push(d.href);
+      return;
+    }
     setOut(d);
   }
 
@@ -384,7 +392,7 @@ function UseSkillForm({ skill, opts, spaces }: { skill: Skill; opts: Opt[]; spac
         ) : null}
       </div>
       <div className="nv-pform-foot">
-        <span className="nv-pform-note">{busy ? "执行中，长内容可能要 1～2 分钟…" : ""}</span>
+        <span className="nv-pform-note">{busy ? (spaceId ? "正在新建文档…" : "执行中，长内容可能要 1～2 分钟…") : spaceId ? "会先新建文档，正文实时写进文档" : ""}</span>
         <ModalCancelButton className="btn-secondary nv-head-btn">{out ? "关闭" : "取消"}</ModalCancelButton>
         <button type="button" className="btn-primary nv-head-btn" disabled={busy || !input.trim() || !value} aria-busy={busy || undefined} onClick={() => void execute()}>
           {busy ? "执行中…" : out ? "再执行一次" : "执行"}

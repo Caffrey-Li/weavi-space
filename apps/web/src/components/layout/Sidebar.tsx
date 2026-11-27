@@ -3,12 +3,10 @@
 import { Suspense, useEffect, useId, useLayoutEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ArrowLeft, Briefcase, Repeat, GitBranch, Bug, Building2, CalendarCheck, FlaskConical, ChartColumn, ChevronDown, ChevronRight, Columns3, Cpu, Folder, House, Inbox, Info, KeyRound, List, MessageSquare, MonitorPlay, MoreHorizontal, Network, PanelLeft, Plug, Plus, RefreshCw, Rocket, Shield, ShieldCheck, SlidersHorizontal, Sparkles, SquarePen, Sun, Trash2, UserRound, Users, X, type LucideIcon } from "lucide-react";
+import { ArrowLeft, Briefcase, Repeat, GitBranch, Bug, Building2, CalendarCheck, FlaskConical, ChartColumn, ChevronDown, ChevronRight, Columns3, Cpu, Folder, House, Inbox, Info, KeyRound, List, MessageSquare, MonitorPlay, MoreHorizontal, Network, PanelLeft, Plug, Plus, RefreshCw, Rocket, Shield, ShieldCheck, SlidersHorizontal, Sparkles, Sun, Trash2, UserRound, Users, X, type LucideIcon } from "lucide-react";
 import { useFlowMode } from "@/components/requirements/ReqStagesContext";
 import { PROJECT_TABS, SECTION_LABEL, projectTabFor, type NavSection } from "@/lib/nav-scope";
 import { inertProps } from "@/components/ui/inert";
-import { NewRequirementButton } from "@/components/requirements/NewRequirementButton";
-import { NewBugButton } from "@/components/bugs/NewBugButton";
 import { ProductNav, ProductNavTop, productIdFromPath, type ProductNavData } from "@/components/products/ProductNav";
 import { ProjectIcon } from "@/components/projects/ProjectIcon";
 import { focusInitial, lockScroll, trapTab, useOverlayPhase } from "@/components/ui/useOverlayPhase";
@@ -225,8 +223,6 @@ export function Sidebar({
   sections,
   counts = {},
   projects = [],
-  canCreate = false,
-  canCreateBug = false,
   canManageProducts = false,
   productNav,
   systemName,
@@ -323,30 +319,7 @@ export function Sidebar({
     const tab = projectId ? projectTabFor(pathname) : null;
     // 在项目里时，全局的「需求池 / 看板…」不高亮，高亮交给项目子导航
     const inProject = Boolean(projectId);
-    create =
-      canCreate || canCreateBug ? (
-        <div className="nv-sidebar-create-row">
-          {canCreate ? (
-            <NewRequirementButton
-              key={projectId || "none"}
-              className="btn-secondary nv-sidebar-create"
-              defaultProjectId={projectId || undefined}
-              icon={<SquarePen size={16} aria-hidden="true" />}
-            />
-          ) : null}
-          {canCreateBug ? (
-            <NewBugButton
-              key={`bug-${projectId || "none"}`}
-              defaultProjectId={projectId || undefined}
-              label="新建 Bug"
-              ariaLabel="新建 Bug"
-              title="新建 Bug"
-              iconNode={<Bug size={16} aria-hidden="true" />}
-              className="btn-secondary nv-sidebar-create"
-            />
-          ) : null}
-        </div>
-      ) : null;
+    // 新建需求 / Bug 在全局栏「+ 新建」里（11-26 新版界面）
     body = (
       <>
         <div className="nv-nav-list">
@@ -359,7 +332,6 @@ export function Sidebar({
         <NavGroup id="all" label="全部项目">
           {[
             { label: "项目", href: "/projects", Icon: Folder, exact: true },
-            { label: "需求池", href: "/requirements", Icon: Inbox, exact: true },
             { label: "看板", href: "/board", Icon: Columns3 },
             { label: "发版", href: "/releases", Icon: Rocket },
             { label: "Bug", href: "/bugs", Icon: Bug },

@@ -2,40 +2,31 @@
 
 import { useId } from "react";
 
-/** 登录页、首次安装向导共用的左侧主视觉和品牌文案（T19，按 Miora 稿） */
+/** 登录页、首次安装向导共用的全屏主视觉（11-26 按 Weavi 登录稿：小围铺满全屏，右侧浮一张卡片；深色主题加一层藏青压暗） */
 export function LoginStage() {
   return (
-    <section className="wv-login-stage" aria-label="小围空间">
+    <div className="wv-login-stage" aria-hidden="true">
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src="/brand/login-hero.jpg" alt="" aria-hidden="true" className="wv-login-art" />
-      <div className="wv-login-veil" aria-hidden="true" />
-      <div className="wv-login-copy">
-        <div className="wv-login-lockup">
-          <LockupMark />
-          <span className="wv-login-name">
-            <b>小围空间</b>
-            <span>Weavi Space</span>
-          </span>
-        </div>
-        <div className="wv-login-headline">
-          <h2>
-            把人、事和 AI，
-            <br />
-            织在一起
-          </h2>
-          <p>
-            需求、看板、发版、文档和 AI 助手，
-            <br />
-            在一个温暖的小空间里协同。
-          </p>
-          <ul className="wv-login-tags">
-            <li>需求到上线一步步闭环</li>
-            <li>AI 助手小围随叫随到</li>
-            <li>企业数据安全隔离</li>
-          </ul>
-        </div>
-      </div>
-    </section>
+      <img src="/brand/login-hero.jpg" alt="" className="wv-login-art" />
+      <div className="wv-login-wash" />
+      <div className="wv-login-wash is-ember" />
+      <div className="wv-login-wash is-halo" />
+    </div>
+  );
+}
+
+/** 卡片顶部的品牌字标 */
+export function LoginBrand() {
+  return (
+    <div className="wv-login-brand">
+      <span className="wv-login-brand-mark">
+        <LockupMark />
+      </span>
+      <span className="wv-login-brand-name">
+        <b>小围空间</b>
+        <span>Weavi Space</span>
+      </span>
+    </div>
   );
 }
 

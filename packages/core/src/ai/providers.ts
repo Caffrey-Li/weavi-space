@@ -408,17 +408,20 @@ export async function chatLong(
   model: string,
   system: string,
   messages: ChatMessage[],
-  opts: { maxTokens?: number; fallbackTokens?: number; maxContinue?: number; idleMs?: number } = {},
+  /** onDelta：正文边收边回调（11-26 文档实时输出用）；onRetry：输出上限不被接受、整段重来时回调，调用方清掉这一段已收到的内容 */
+  opts: { maxTokens?: number; fallbackTokens?: number; maxContinue?: number; idleMs?: number; onDelta?: (text: string) => void; onRetry?: () => void; signal?: AbortSignal } = {},
 ): Promise<ChatResult & { truncated: boolean; continued: number }> {
   const want = opts.maxTokens ?? LONG_MAX_TOKENS;
   let limit = want;
+  const onDelta = opts.onDelta ? (d: StreamDelta) => void (d.kind === "text" && opts.onDelta!(d.text)) : undefined;
   const once = async (msgs: ChatMessage[]) => {
     try {
-      return await chatStream(c, model, system, msgs, limit, { idleMs: opts.idleMs });
+      return await chatStream(c, model, system, msgs, limit, { idleMs: opts.idleMs, onDelta, signal: opts.signal });
     } catch (e) {
       if (limit === (opts.fallbackTokens ?? 4000) || !isMaxTokensError((e as Error).message)) throw e;
       limit = opts.fallbackTokens ?? 4000;
-      return chatStream(c, model, system, msgs, limit, { idleMs: opts.idleMs });
+      opts.onRetry?.();
+      return chatStream(c, model, system, msgs, limit, { idleMs: opts.idleMs, onDelta, signal: opts.signal });
     }
   };
   let out = await once(messages);

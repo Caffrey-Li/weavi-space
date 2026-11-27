@@ -3,6 +3,10 @@ import { API_SCOPES } from "@pm-collab/core/api-tokens/scopes";
 import type { SessionUser } from "@pm-collab/core/auth";
 import { builtinSkillFile, builtinSkillIndex, listSkills, refreshSkillPacks, runSkill } from "@pm-collab/core/skills/service";
 import { availableModels } from "@pm-collab/core/ai/credentials";
+import { startSkillDoc } from "@pm-collab/core/skills/doc-gen";
+import { currentAgentContext } from "@pm-collab/core/agent/context";
+import { agentDocStep, finishDocStep } from "@pm-collab/core/agent/loop";
+import { prisma } from "@/lib/prisma";
 import { finishLocalRun, getLocalRun, listLocalRuns, reportLocalResult } from "@pm-collab/core/delivery/service";
 import { v1Read, v1Write } from "@/lib/open-api-v1";
 import { TOOLS, type V1Call } from "./tools";
@@ -52,6 +56,25 @@ export async function callTool(user: SessionUser, name: string, args: Record<str
     if (name === "list_skills") {
       const [skills, models] = await Promise.all([listSkills(user), availableModels(user)]);
       return { ok: true, data: { skills: skills.body, models: models.options.filter((o) => !o.disabled).map(({ credentialId, model, source }) => ({ credentialId, model, source })) } };
+    }
+    // 11-26：AI 对话（动手模式）里生成文档时，先建文档、正文实时写进文档（和需求交付生成 PRD 一致），对话里只给链接和待确认问题；
+    // 没给空间就用对话关联的项目。MCP 外部调用没有这个上下文，仍同步返回全文。
+    const ctx = currentAgentContext();
+    if (ctx) {
+      const task = await prisma.agentTask.findUnique({ where: { id: ctx.taskId }, select: { projectId: true } });
+      const spaceId = String(args.spaceId || task?.projectId || "");
+      if (spaceId) {
+        const st = await startSkillDoc(user, { ...args, spaceId });
+        if ("error" in st) return { ok: false, data: { error: st.error } };
+        const stepId = await agentDocStep(ctx.taskId, { title: st.title, href: st.href, pageId: st.pageId });
+        const r = await st.done;
+        await finishDocStep(stepId, r.ok, st.title, r.ok && r.questions.length ? `，有 ${r.questions.length} 个待确认问题` : r.error ? `：${r.error}` : "");
+        if (!r.ok) return { ok: false, data: { error: r.error || "生成失败", pageId: r.pageId, href: r.href } };
+        return {
+          ok: true,
+          data: { streamed: true, pageId: r.pageId, spaceId: r.spaceId, title: r.title, href: r.href, chars: r.chars, truncated: r.truncated, questions: r.questions, note: "正文已经实时写进这篇文档，回复里不要复述或贴出文档内容，只用一两句话说明。" },
+        };
+      }
     }
     const r = await runSkill(user, args);
     return { ok: !(r.init && r.init.status >= 400), data: r.body };

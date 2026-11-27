@@ -21,6 +21,8 @@ import { deliveryBrief } from "@pm-collab/core/delivery/service";
 import { docRequirements } from "@pm-collab/core/requirements/flow";
 import { DocRequirementBar, ExtractRequirementsButton } from "@/components/requirements/RequirementFlow";
 import { parseCasesBody } from "@pm-collab/core/shared/testcases";
+import { docGenActive } from "@pm-collab/core/skills/doc-gen";
+import { SkillLiveDoc } from "@/components/docs/SkillLiveDoc";
 
 /** 文档 · 页面阅读：面包屑 → 状态 / 关联 → 标题 → 作者信息 → 正文 → 关联需求与 Bug → 子页面；右侧本页目录 */
 export default async function DocReadPage(props: { params: Promise<{ id: string; pageId: string }> }) {
@@ -207,7 +209,9 @@ export default async function DocReadPage(props: { params: Promise<{ id: string;
           {page.version > 0 ? <ReviewPanel docPageId={page.id} /> : null}
           {owners.length ? <DocDesignStrip requirementIds={owners.map((o) => o.id)} /> : null}
 
-          {page.version === 0 ? (
+          {page.version === 0 && docGenActive(page.id) ? (
+            <SkillLiveDoc pageId={page.id} />
+          ) : page.version === 0 ? (
             <div className="doc-empty">
               <FileText size={28} aria-hidden="true" />
               <p>这个页面还没有发布。{canEdit ? "继续编辑，写好后点「发布」，空间成员就能看到。" : ""}</p>

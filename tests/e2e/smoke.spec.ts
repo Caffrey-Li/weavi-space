@@ -6,7 +6,7 @@ if (!fixturePath) throw new Error("请通过 npm run test:e2e 启动，确保使
 const fixture = JSON.parse(readFileSync(fixturePath, "utf8")) as { creds: { admin: string }; b: { projA: string; reqA: string; relB: string } };
 
 test("登录、需求创建和主要页面导航", async ({ page }) => {
-  await page.goto("/requirements");
+  await page.goto(`/projects/${fixture.b.projA}/requirements`);
   await expect(page).toHaveURL(/\/login/);
   await page.getByPlaceholder("请输入邮箱或手机号").fill("sec-admin@verify.test");
   await page.getByPlaceholder("请输入登录密码").fill("错误密码");
@@ -14,7 +14,7 @@ test("登录、需求创建和主要页面导航", async ({ page }) => {
   await expect(page.getByText("账号或密码错误")).toBeVisible();
   await page.getByPlaceholder("请输入登录密码").fill(fixture.creds.admin);
   await page.getByRole("button", { name: "登录", exact: true }).click();
-  await expect(page).toHaveURL(/\/requirements/);
+  await expect(page).toHaveURL(/\/projects\/[^/]+\/requirements/);
   await page.goto(`/requirements/new?project=${fixture.b.projA}`);
   const title = `自动化需求 ${Date.now()}`;
   await page.getByRole("textbox", { name: "需求标题（必填）" }).fill(title);

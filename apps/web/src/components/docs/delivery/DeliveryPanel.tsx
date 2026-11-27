@@ -42,7 +42,7 @@ type Data = {
   canEdit: boolean;
   canStart: boolean;
   source: { id: string; title: string; chars: number } | null;
-  prd?: (PageRef & { openQuestions: string[]; features: string[] }) | null;
+  prd?: (PageRef & { openQuestions: string[]; pendingMarks?: string[]; features: string[] }) | null;
   cases?: (PageRef & { summary: { total: number; auto: number; manual: number }; coverage: { total: number; covered: number; missing: string[] } }) | null;
   messages?: Msg[];
   tests?: Tests | null;
@@ -938,6 +938,8 @@ function PrdStage({ data, spaceId, pageId, skills, models, pick, setPick, creden
     return <Generating what=" PRD" request={`生成 PRD · ${skills.find((x) => x.id === d?.prdSkillId)?.name || "PRD 生成"} · ${d?.model || ""}`} progress={d?.progress || null} onStop={() => act({ action: "stopGenerate", what: "prd" }, "已停止生成")} />;
   const prd = data.prd;
   const qs = prd?.openQuestions || [];
+  const marks = Array.from(new Set(prd?.pendingMarks || []));
+  const left = Math.max(qs.length, marks.length);
   return (
     <>
       <div className="nv-dl-bar">
@@ -948,7 +950,7 @@ function PrdStage({ data, spaceId, pageId, skills, models, pick, setPick, creden
               打开 PRD <ChevronRight size={12} aria-hidden="true" />
             </Link>
           ) : (
-            <span className="nv-dl-meta">{st === "confirmed" ? `已确认第 ${d.prdConfirmedVersion} 版` : `草稿 · 第 ${prd?.version ?? 0} 版${qs.length ? ` · 待确认 ${qs.length}` : ""}`}</span>
+            <span className="nv-dl-meta">{st === "confirmed" ? `已确认第 ${d.prdConfirmedVersion} 版` : `草稿 · 第 ${prd?.version ?? 0} 版${left ? ` · 待确认 ${left}` : ""}`}</span>
           )}
           <span className="nv-dl-spacer" />
           {data.canEdit && st === "draft" ? (
@@ -985,14 +987,19 @@ function PrdStage({ data, spaceId, pageId, skills, models, pick, setPick, creden
         <div className="nv-dl-confirm">
           <p>确认后当前第 {prd?.version} 版会锁定，测试可以基于它生成用例。之后要改，需要先「重新打开」，已生成的用例会提示「依据已变更」。</p>
           {prd?.hasDraft ? <p className="nv-dl-error">PRD 有未发布的草稿，先在编辑页发布或放弃草稿再确认。</p> : null}
-          {qs.length ? (
-            <div className="nv-dl-warn">
-              <p>还有 {qs.length} 个待确认问题没有回答</p>
-              <ul>
-                {qs.slice(0, 5).map((q) => (
-                  <li key={q}>{q}</li>
-                ))}
-              </ul>
+          {left ? (
+            <div className="nv-dl-warn" role="alert">
+              <p>
+                还有 {left} 个待确认的地方没有处理{marks.length ? `（正文里 ${marks.length} 处黄色「待确认」标签）` : ""}，确认后它们会原样留在 PRD 里，开发和测试可能按推测的内容做。
+              </p>
+              {qs.length ? (
+                <ul>
+                  {qs.slice(0, 8).map((q) => (
+                    <li key={q}>{q}</li>
+                  ))}
+                  {qs.length > 8 ? <li>…还有 {qs.length - 8} 个</li> : null}
+                </ul>
+              ) : null}
             </div>
           ) : null}
         </div>
@@ -1001,7 +1008,7 @@ function PrdStage({ data, spaceId, pageId, skills, models, pick, setPick, creden
             <input type="checkbox" checked={split} onChange={(e) => setSplit(e.target.checked)} />
             同时把功能清单拆成项目需求池里的需求{d.splitCount ? `（已拆 ${d.splitCount} 个，不重复建）` : ""}
           </label>
-          <ModalCancelButton className="btn-secondary nv-head-btn">{qs.length ? "回去回答" : "取消"}</ModalCancelButton>
+          <ModalCancelButton className="btn-secondary nv-head-btn">{left ? "回去处理" : "取消"}</ModalCancelButton>
           <button
             type="button"
             className="btn-primary nv-head-btn"
@@ -1009,7 +1016,8 @@ function PrdStage({ data, spaceId, pageId, skills, models, pick, setPick, creden
             onClick={async () => {
               setAsk(false);
               try {
-                const r = await post(`/api/deliveries/${d!.id}`, { action: "confirm", stage: "prd", split });
+                // 弹窗里已经提示过未处理的待确认内容，这里带 force；服务端在没提示过的情况下会拒绝
+                const r = await post(`/api/deliveries/${d!.id}`, { action: "confirm", stage: "prd", split, force: true });
                 if (r.split?.error) toast.error(`PRD 已确认，但拆需求没完成：${r.split.error}`);
                 else toast.success(r.split ? `PRD 已确认，拆出 ${r.split.created} 条需求${r.split.skipped ? `（${r.split.skipped} 条已存在）` : ""}` : "PRD 已确认");
                 await after();
@@ -1018,7 +1026,7 @@ function PrdStage({ data, spaceId, pageId, skills, models, pick, setPick, creden
               }
             }}
           >
-            {qs.length ? "仍然确认" : "确认"}
+            {left ? "仍然确认" : "确认"}
           </button>
         </div>
       </Modal>
@@ -1211,8 +1219,55 @@ function Chat({ stage, data, models, pick, setPick, credentialId, model, after, 
     actRef.current = onSugg;
   });
 
+  // 11-26：PRD 还没确认时，待确认问题固定显示在对话最上面（正文里对应的位置有黄色「待确认」标签），回答完一个少一个
+  const pendQs = stage === "prd" && !locked ? data.prd?.openQuestions || [] : [];
+  const pendMarks = stage === "prd" && !locked ? Array.from(new Set(data.prd?.pendingMarks || [])) : [];
+  const locate = (q: string) => {
+    const no = (q.match(/^Q\s*(\d{1,3})/i) || [])[1];
+    const tags = Array.from(document.querySelectorAll<HTMLElement>('.doc-status[data-tone="warning"]')).filter((el) => /待确认/.test(el.textContent || ""));
+    const hit = (no ? tags.find((el) => new RegExp(`Q${no}\\b`).test(el.textContent || "")) : null) || tags[0];
+    if (!hit) return void toast.error("正文里没有对应的标签，可以在文末「待确认问题」里看");
+    hit.scrollIntoView({ behavior: "smooth", block: "center" });
+    hit.classList.remove("is-flash");
+    void hit.offsetWidth;
+    hit.classList.add("is-flash");
+  };
   return (
     <>
+      {pendQs.length || pendMarks.length ? (
+        <div className="nv-dl-pending" role="region" aria-label="待确认问题">
+          <div className="nv-dl-pending-head">
+            <b>待确认问题</b>
+            <span>{Math.max(pendQs.length, pendMarks.length)}</span>
+            <small>正文里已用黄色标签标出，回答后小围会给出修改</small>
+          </div>
+          <ol>
+            {(pendQs.length ? pendQs : pendMarks.map((m) => `${m}（只在正文里有标签）`)).map((q) => (
+              <li key={q}>
+                <span>{q}</span>
+                <span className="nv-dl-pending-acts">
+                  <button type="button" className="text-link" onClick={() => locate(q)}>
+                    定位
+                  </button>
+                  {!readOnly ? (
+                    <button
+                      type="button"
+                      className="text-link"
+                      onClick={() => {
+                        const no = (q.match(/^(Q\s*\d{1,3})/i) || [])[1];
+                        setText(`${no ? `${no.replace(/\s+/g, "")}：` : `关于「${q.slice(0, 30)}」：`}`);
+                        window.setTimeout(() => document.getElementById(`${id}-t`)?.focus(), 0);
+                      }}
+                    >
+                      回答
+                    </button>
+                  ) : null}
+                </span>
+              </li>
+            ))}
+          </ol>
+        </div>
+      ) : null}
       <div className="nv-dl-chat" aria-live="polite">
         {msgs.length === 0 && !sending ? <p className="nv-dl-empty">有不确定或要调整的地方，直接告诉小围。</p> : null}
         {msgs.map((m) =>

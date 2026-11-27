@@ -37,6 +37,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       isAdmin={user.globalRole === "admin"}
       isEntAdmin={isEntAdmin}
       flows={flows}
+      me={{ name: user.name, avatarUrl: user.avatarUrl ?? null }}
     >
       {user.isDemo || user.demoKind === "editable" ? (
         <p className="wv-demo-banner" role="status">

@@ -2,6 +2,7 @@
 @import "../../../../docs/design/clarity/motion.tokens.css";
 @import "../../../../docs/design/nova/tokens/tokens.css";
 @import "./weavi-theme.css";
+@import "./weavi-v2.css";
 @import "./delivery.css";
 
 @tailwind base;
@@ -5696,105 +5697,134 @@ button.nv-nav-item { width: 100%; text-align: left; }
 .nv-bug-title > a:hover { color: var(--nv-accent-default); }
 .nv-bug-title .bug-return-tag { height: 18px; padding: 0 4px; }
 
-/* ===== 小围空间登录页（T19，按 Miora 稿）：左 55% 主视觉 + 品牌文案，右 45% 奶油底 + 白色卡片 =====
- * 登录页是品牌页，不随「界面风格」变化；颜色写在下面几个变量里，深色主题换一组。 */
+/* ===== 小围空间登录页（11-26 按 Weavi 登录稿）：小围主视觉铺满全屏，右侧浮一张半透明大圆角卡片 =====
+ * 登录页是品牌页，不随「界面风格」变化；颜色都在下面的变量里，深色主题换一组（藏青卡片 + 右侧压暗）。 */
 .wv-login {
-  --wl-cream: #FFF6EC; --wl-stage: #FDF1E3; --wl-ink: #1F2A44; --wl-muted: #8A8299; --wl-label: #8B8496;
-  --wl-line: #F1E2D3; --wl-field: #FFFCF8; --wl-card: #FFFFFF; --wl-card-line: #F4E6D8; --wl-orange: #FF7A3D; --wl-link: #E0561C;
-  --wl-veil: rgba(255, 249, 241, 0.95); --wl-veil-mid: rgba(255, 249, 241, 0.7);
-  display: flex; min-height: 100vh; min-height: 100dvh; background: var(--wl-cream); color: var(--wl-ink);
+  --wl-ink: #1F2A44; --wl-cream: #FFF6EC; --wl-muted: rgba(31, 42, 68, 0.55); --wl-label: rgba(31, 42, 68, 0.6); --wl-faint: rgba(31, 42, 68, 0.34);
+  --wl-line: #F0DFCE; --wl-line-hover: #E7CDB6; --wl-divider: rgba(242, 223, 204, 0.7);
+  --wl-field: rgba(255, 255, 255, 0.72); --wl-field-focus: #FFFDFA; --wl-focus-line: #FFA173; --wl-focus-ring: rgba(255, 122, 61, 0.14);
+  --wl-card: rgba(255, 252, 247, 0.85); --wl-card-solid: #FFFCF7; --wl-card-line: rgba(255, 255, 255, 0.7);
+  --wl-card-shadow: 0 36px 72px -30px rgba(120, 68, 32, 0.3), 0 12px 28px -18px rgba(120, 68, 32, 0.14);
+  --wl-seg: rgba(242, 223, 204, 0.55); --wl-seg-on: #FFFFFF; --wl-seg-text: rgba(31, 42, 68, 0.5);
+  --wl-ghost: rgba(255, 255, 255, 0.75); --wl-ghost-hover: #FFFFFF; --wl-ghost-line: #F2DFCC; --wl-ghost-line-hover: #E4C9AF; --wl-ghost-text: rgba(31, 42, 68, 0.8);
+  --wl-orange: #FF7A3D; --wl-orange-hover: #F96B2C; --wl-link: #FF5E6C; --wl-btn-text: #FFFFFF;
+  --wl-wash: linear-gradient(90deg, transparent 45%, rgba(255, 246, 236, 0.25) 72%, rgba(255, 246, 236, 0.55) 100%);
+  --wl-ember: none; --wl-halo: none;
+  position: relative; display: flex; min-height: 100vh; min-height: 100dvh; overflow-x: hidden; background: var(--wl-cream); color: var(--wl-ink);
   font-feature-settings: "palt" 1; -webkit-font-smoothing: antialiased;
 }
 :root[data-theme="dark"] .wv-login {
-  --wl-cream: #1B1714; --wl-ink: #FBF3EA; --wl-muted: #ADA197; --wl-label: #ADA197; --wl-line: #352D27; --wl-field: #221D19;
-  --wl-card: #221D19; --wl-card-line: #352D27; --wl-link: #FFAF85; --wl-veil: rgba(27, 23, 20, 0.9); --wl-veil-mid: rgba(27, 23, 20, 0.55);
+  --wl-ink: #FFF6EC; --wl-muted: rgba(255, 246, 236, 0.62); --wl-label: rgba(255, 246, 236, 0.8); --wl-faint: rgba(255, 246, 236, 0.45);
+  --wl-line: rgba(255, 214, 186, 0.2); --wl-line-hover: rgba(255, 198, 168, 0.36); --wl-divider: rgba(255, 214, 186, 0.14);
+  --wl-field: rgba(255, 246, 236, 0.09); --wl-field-focus: rgba(255, 246, 236, 0.14); --wl-focus-line: #FF7A3D; --wl-focus-ring: rgba(255, 122, 61, 0.26);
+  --wl-card: rgba(31, 42, 68, 0.95); --wl-card-solid: #1F2A44; --wl-card-line: rgba(255, 214, 186, 0.16);
+  --wl-card-shadow: 0 40px 80px -32px rgba(20, 14, 10, 0.62), 0 14px 32px -18px rgba(24, 16, 10, 0.42);
+  --wl-seg: rgba(255, 246, 236, 0.07); --wl-seg-on: rgba(255, 246, 236, 0.14); --wl-seg-text: rgba(255, 246, 236, 0.55);
+  --wl-ghost: transparent; --wl-ghost-hover: rgba(255, 246, 236, 0.08); --wl-ghost-line: rgba(255, 214, 186, 0.24); --wl-ghost-line-hover: rgba(255, 214, 186, 0.45); --wl-ghost-text: rgba(255, 246, 236, 0.88);
+  --wl-link: #FFC6A8; --wl-btn-text: #FFF6EC;
+  --wl-wash: radial-gradient(120% 100% at 100% 48%, rgba(31, 42, 68, 0.52) 0%, rgba(31, 42, 68, 0.33) 30%, rgba(31, 42, 68, 0.11) 52%, rgba(31, 42, 68, 0) 70%);
+  --wl-ember: radial-gradient(88% 72% at 100% 102%, rgba(72, 40, 22, 0.28), rgba(72, 40, 22, 0.08) 48%, transparent 74%);
+  --wl-halo: radial-gradient(58% 46% at 72% 50%, rgba(255, 176, 124, 0.16), rgba(255, 176, 124, 0.04) 55%, transparent 78%);
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) .wv-login {
-    --wl-cream: #1B1714; --wl-ink: #FBF3EA; --wl-muted: #ADA197; --wl-label: #ADA197; --wl-line: #352D27; --wl-field: #221D19;
-    --wl-card: #221D19; --wl-card-line: #352D27; --wl-link: #FFAF85; --wl-veil: rgba(27, 23, 20, 0.9); --wl-veil-mid: rgba(27, 23, 20, 0.55);
+    --wl-ink: #FFF6EC; --wl-muted: rgba(255, 246, 236, 0.62); --wl-label: rgba(255, 246, 236, 0.8); --wl-faint: rgba(255, 246, 236, 0.45);
+    --wl-line: rgba(255, 214, 186, 0.2); --wl-line-hover: rgba(255, 198, 168, 0.36); --wl-divider: rgba(255, 214, 186, 0.14);
+    --wl-field: rgba(255, 246, 236, 0.09); --wl-field-focus: rgba(255, 246, 236, 0.14); --wl-focus-line: #FF7A3D; --wl-focus-ring: rgba(255, 122, 61, 0.26);
+    --wl-card: rgba(31, 42, 68, 0.95); --wl-card-solid: #1F2A44; --wl-card-line: rgba(255, 214, 186, 0.16);
+    --wl-card-shadow: 0 40px 80px -32px rgba(20, 14, 10, 0.62), 0 14px 32px -18px rgba(24, 16, 10, 0.42);
+    --wl-seg: rgba(255, 246, 236, 0.07); --wl-seg-on: rgba(255, 246, 236, 0.14); --wl-seg-text: rgba(255, 246, 236, 0.55);
+    --wl-ghost: transparent; --wl-ghost-hover: rgba(255, 246, 236, 0.08); --wl-ghost-line: rgba(255, 214, 186, 0.24); --wl-ghost-line-hover: rgba(255, 214, 186, 0.45); --wl-ghost-text: rgba(255, 246, 236, 0.88);
+    --wl-link: #FFC6A8; --wl-btn-text: #FFF6EC;
+    --wl-wash: radial-gradient(120% 100% at 100% 48%, rgba(31, 42, 68, 0.52) 0%, rgba(31, 42, 68, 0.33) 30%, rgba(31, 42, 68, 0.11) 52%, rgba(31, 42, 68, 0) 70%);
+    --wl-ember: radial-gradient(88% 72% at 100% 102%, rgba(72, 40, 22, 0.28), rgba(72, 40, 22, 0.08) 48%, transparent 74%);
+    --wl-halo: radial-gradient(58% 46% at 72% 50%, rgba(255, 176, 124, 0.16), rgba(255, 176, 124, 0.04) 55%, transparent 78%);
   }
 }
-.wv-login-stage { position: relative; overflow: hidden; background: var(--wl-stage); }
-.wv-login-art { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: left bottom; }
-.wv-login-veil { position: absolute; inset: 0 0 auto; height: 56%; background: linear-gradient(180deg, var(--wl-veil) 0%, var(--wl-veil-mid) 55%, transparent 100%); pointer-events: none; }
-.wv-login-copy { position: relative; z-index: 1; display: flex; flex-direction: column; }
-.wv-login-lockup { display: flex; align-items: center; gap: 10px; }
-.wv-login-lockup svg { flex-shrink: 0; overflow: visible; }
-.wv-login-name { display: flex; align-items: baseline; gap: 8px; line-height: 1; }
-.wv-login-name b { font-size: 19px; font-weight: 900; line-height: 1; letter-spacing: 0.01em; }
-.wv-login-name span { color: #9C8F84; font-size: 13px; line-height: 1; letter-spacing: 0.02em; }
-.wv-login-headline h2 { font-weight: 900; letter-spacing: -0.015em; }
-.wv-login-headline p { color: #7C7689; line-height: 1.85; }
-.wv-login-tags { display: flex; flex-wrap: wrap; gap: 12px; }
-.wv-login-tags li { padding: 9px 16px; border: 1px solid #F5DCC6; border-radius: 999px; background: linear-gradient(180deg, #FFF3E7 0%, #FFEBDC 100%); color: #7A5B45; font-size: 12.5px; font-weight: 500; }
+/* 主视觉：整页铺满，图靠左，右侧卡片区域加一层暖色（深色主题是藏青）渐变 */
+.wv-login-stage { position: fixed; inset: 0; overflow: hidden; pointer-events: none; }
+.wv-login-art { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: left center; }
+.wv-login-wash { position: absolute; inset: 0; background: var(--wl-wash); }
+.wv-login-wash.is-ember { left: auto; width: 78%; background: var(--wl-ember); }
+.wv-login-wash.is-halo { left: auto; width: 70%; background: var(--wl-halo); }
 
-.wv-login-side { position: relative; display: flex; flex: 1; align-items: center; justify-content: center; overflow: hidden; padding: 24px 16px 32px; background: var(--wl-cream); }
-.wv-login-blob { position: absolute; border-radius: 999px; filter: blur(48px); pointer-events: none; }
-.wv-login-blob.is-1 { top: 40px; right: -96px; width: 320px; height: 320px; background: rgba(255, 231, 211, 0.55); }
-.wv-login-blob.is-2 { bottom: -96px; left: 0; width: 280px; height: 280px; background: rgba(255, 239, 224, 0.7); }
-:root[data-theme="dark"] .wv-login-blob { opacity: 0.08; }
+.wv-login-side { position: relative; z-index: 1; display: flex; flex: 1; align-items: center; justify-content: center; padding: 32px 24px; }
+.wv-login-blob { display: none; }
 .wv-login-card {
-  position: relative; width: 100%; max-width: 404px; padding: 36px; border: 1px solid var(--wl-card-line); border-radius: 26px; background: var(--wl-card);
-  box-shadow: 0 2px 6px rgba(31, 42, 68, 0.03), 0 18px 40px -18px rgba(196, 121, 73, 0.2), 0 48px 90px -46px rgba(196, 121, 73, 0.28);
+  position: relative; width: 100%; max-width: 444px; padding: 32px 28px; border: 1px solid var(--wl-card-line); border-radius: 34px;
+  background: var(--wl-card); box-shadow: var(--wl-card-shadow); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
 }
-.wv-login-title { color: var(--wl-ink); font-size: 26px; font-weight: 900; line-height: 1; letter-spacing: 0.01em; }
-.wv-login-sub { margin-top: 12px; color: var(--wl-muted); font-size: 13px; line-height: 1.6; }
-.wv-login-seg { display: flex; margin-top: 28px; padding: 4px; border-radius: 999px; background: #FBF0E4; }
-.wv-login-seg button { flex: 1; padding: 9px 0; border-radius: 999px; color: #A2968A; font-size: 13px; font-weight: 500; transition: background-color .18s ease, color .18s ease, box-shadow .18s ease; }
+.wv-login-brand { display: flex; align-items: center; gap: 10px; }
+.wv-login-brand-mark { display: grid; width: 36px; height: 36px; flex: none; place-items: center; border-radius: 13px; background: #FFE7D8; box-shadow: 0 4px 10px -4px rgba(255, 122, 61, 0.5); }
+.wv-login-brand-mark svg { width: 22px; height: 22px; overflow: visible; }
+.wv-login-brand-name { display: flex; align-items: baseline; gap: 6px; line-height: 1; }
+.wv-login-brand-name b { color: var(--wl-ink); font-size: 18px; font-weight: 800; letter-spacing: 0.01em; }
+.wv-login-brand-name span { color: var(--wl-muted); font-size: 14px; font-weight: 400; letter-spacing: -0.01em; }
+.wv-login-title { margin-top: 28px; color: var(--wl-ink); font-size: 33px; font-weight: 800; line-height: 1.12; letter-spacing: -0.01em; }
+.wv-login-sub { margin-top: 10px; color: var(--wl-muted); font-size: 14.5px; line-height: 1.6; }
+.wv-login-seg { display: flex; margin-top: 24px; padding: 4px; border-radius: 16px; background: var(--wl-seg); }
+.wv-login-seg button { flex: 1; padding: 9px 0; border-radius: 12px; color: var(--wl-seg-text); font-size: 13px; font-weight: 600; transition: background-color .18s ease, color .18s ease, box-shadow .18s ease; }
 .wv-login-seg button:hover { color: var(--wl-ink); }
-.wv-login-seg button[aria-pressed="true"] { background: var(--wl-card); color: var(--wl-ink); font-weight: 700; box-shadow: 0 2px 6px rgba(196, 121, 73, 0.14); }
-:root[data-theme="dark"] .wv-login-seg { background: #2A241F; }
-.wv-login-fields { display: flex; flex-direction: column; gap: 20px; margin-top: 28px; }
-.wv-login .label { margin-bottom: 8px; color: var(--wl-label); font-size: 12.5px; font-weight: 500; }
+.wv-login-seg button[aria-pressed="true"] { background: var(--wl-seg-on); color: var(--wl-ink); font-weight: 700; box-shadow: 0 2px 8px -2px rgba(120, 68, 32, 0.18); }
+.wv-login-fields { display: flex; flex-direction: column; gap: 16px; margin-top: 24px; }
+.wv-login .label { margin-bottom: 6px; color: var(--wl-label); font-size: 12.5px; font-weight: 600; letter-spacing: 0.01em; }
 .wv-login .input {
-  height: 52px; min-height: 52px; padding: 0 16px; border: 1px solid var(--wl-line); border-radius: 14px; background: var(--wl-field); color: var(--wl-ink); font-size: 15px;
-  transition: border-color .18s ease, box-shadow .18s ease, background-color .18s ease;
+  height: 52px; min-height: 52px; padding: 0 16px; border: 1px solid var(--wl-line); border-radius: 16px; background: var(--wl-field); color: var(--wl-ink); font-size: 15px;
+  transition: border-color .2s ease, box-shadow .2s ease, background-color .2s ease;
 }
+.wv-login .input.has-ico { padding-left: 44px; }
 .wv-login .input.pr-12 { padding-right: 48px; }
-.wv-login .input::placeholder { color: #3A3F52; opacity: 1; }
-.wv-login .input:hover { border-color: #E8D2BE; }
-.wv-login .input:focus { border-color: var(--wl-orange); background: var(--wl-card); box-shadow: 0 0 0 4px rgba(255, 122, 61, 0.13); }
-.wv-login-eye { position: absolute; top: 50%; right: 12px; display: inline-flex; padding: 6px; border-radius: 8px; color: #B3A9A0; transform: translateY(-50%); }
-.wv-login-eye:hover { background: #FFF4E9; color: var(--wl-orange); }
-.wv-login-row { display: flex; align-items: center; justify-content: space-between; margin-top: -4px; }
-.wv-login-keep { display: inline-flex; align-items: center; gap: 8px; color: var(--wl-label); font-size: 12.5px; cursor: pointer; user-select: none; }
-.wv-login-keep input { width: 17px; height: 17px; border-radius: 5px; accent-color: var(--wl-orange); }
-.wv-login-forgot { color: var(--wl-link); font-size: 12.5px; font-weight: 500; }
-.wv-login-forgot:hover { color: #C94A12; }
+.wv-login .input::placeholder { color: var(--wl-faint); opacity: 1; }
+.wv-login .input:hover { border-color: var(--wl-line-hover); }
+.wv-login .input:focus { outline: none; border-color: var(--wl-focus-line); background: var(--wl-field-focus); box-shadow: 0 0 0 4px var(--wl-focus-ring); }
+.wv-login .input:-webkit-autofill { -webkit-text-fill-color: var(--wl-ink); -webkit-box-shadow: 0 0 0 40px var(--wl-card-solid) inset; }
+.wv-login-ico { position: absolute; top: 50%; left: 16px; color: var(--wl-faint); transform: translateY(-50%); pointer-events: none; }
+.wv-login-eye { position: absolute; top: 50%; right: 8px; display: grid; width: 36px; height: 36px; place-items: center; border-radius: 999px; color: var(--wl-faint); transform: translateY(-50%); transition: background-color .18s ease, color .18s ease; }
+.wv-login-eye:hover { background: rgba(255, 231, 216, 0.7); color: var(--wl-orange); }
+.wv-login-row { display: flex; align-items: center; justify-content: space-between; padding-top: 2px; }
+.wv-login-keep { display: inline-flex; align-items: center; gap: 10px; color: var(--wl-muted); font-size: 13.5px; cursor: pointer; user-select: none; }
+.wv-login-keep:hover { color: var(--wl-ink); }
+.wv-login-keep input { width: 19px; height: 19px; border-radius: 6px; accent-color: var(--wl-orange); }
+.wv-login-forgot { color: var(--wl-link); font-size: 13.5px; font-weight: 600; text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 30%, transparent); text-decoration-thickness: 1.5px; text-underline-offset: 4px; transition: color .18s ease; }
+.wv-login-forgot:hover { color: var(--wl-orange); }
 .wv-login .wv-login-btn {
-  height: 50px; min-height: 50px; margin-top: 4px; border: 0; border-radius: 14px; color: #fff; font-size: 15px; font-weight: 700; letter-spacing: 0.06em;
-  background-image: linear-gradient(135deg, #FF8A4C 0%, #EA5F1E 100%);
-  box-shadow: 0 10px 22px -10px rgba(255, 106, 61, 0.75), inset 0 1px 0 rgba(255, 255, 255, 0.28);
-  transition: box-shadow .18s ease, transform .18s ease, filter .18s ease;
+  display: inline-flex; height: 52px; min-height: 52px; align-items: center; justify-content: center; gap: 8px; margin-top: 8px; border: 0; border-radius: 16px;
+  background: var(--wl-orange); color: var(--wl-btn-text); font-size: 15px; font-weight: 700; letter-spacing: 0.04em;
+  box-shadow: 0 14px 28px -12px rgba(255, 122, 61, 0.75);
+  transition: background-color .2s ease, box-shadow .2s ease, transform .2s ease;
 }
-.wv-login .wv-login-btn:hover:not(:disabled) { filter: saturate(1.05) brightness(1.02); transform: translateY(-1px); box-shadow: 0 14px 26px -10px rgba(255, 106, 61, 0.85), inset 0 1px 0 rgba(255, 255, 255, 0.3); }
-.wv-login .wv-login-btn:disabled { opacity: 0.55; background-image: linear-gradient(135deg, #FF8A4C 0%, #EA5F1E 100%); color: #fff; }
-.wv-login-sendcode { height: 52px; min-height: 52px; border-radius: 14px; }
-.wv-login-or { display: flex; align-items: center; gap: 12px; margin-top: 24px; color: #B3A9A0; font-size: 11.5px; }
-.wv-login-or span { height: 1px; flex: 1; background: var(--wl-line); }
+.wv-login .wv-login-btn:hover:not(:disabled) { background: var(--wl-orange-hover); transform: translateY(-2px); box-shadow: 0 18px 34px -12px rgba(255, 122, 61, 0.8); }
+.wv-login .wv-login-btn:active:not(:disabled) { transform: translateY(0); }
+.wv-login .wv-login-btn:focus-visible { outline: none; box-shadow: 0 0 0 4px rgba(255, 122, 61, 0.3); }
+.wv-login .wv-login-btn:disabled { opacity: 0.55; background: var(--wl-orange); color: var(--wl-btn-text); }
+.wv-login-arrow { transition: transform .2s ease; }
+.wv-login-btn:hover .wv-login-arrow { transform: translateX(2px); }
+.wv-login .wv-login-sendcode { height: 52px; min-height: 52px; border: 1px solid var(--wl-ghost-line); border-radius: 16px; background: var(--wl-ghost); color: var(--wl-ghost-text); font-weight: 600; }
+.wv-login .wv-login-sendcode:hover:not(:disabled) { border-color: var(--wl-ghost-line-hover); background: var(--wl-ghost-hover); }
+.wv-login-or { display: flex; align-items: center; gap: 12px; margin-top: 20px; color: var(--wl-faint); font-size: 11.5px; font-weight: 600; letter-spacing: 0.12em; }
+.wv-login-or span { height: 1px; flex: 1; background: var(--wl-divider); }
 .wv-login-sso { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: 20px; }
 .wv-login-sso[data-count="1"] { grid-template-columns: 1fr; }
 .wv-login-sso[data-count="2"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .wv-login-ssobtn {
-  display: inline-flex; height: 42px; align-items: center; justify-content: center; gap: 6px; padding: 0 6px; border: 1px solid #EFE1D3; border-radius: 12px;
-  background: var(--wl-card); color: #7C7689; font-size: 12.5px; font-weight: 500; white-space: nowrap;
-  transition: border-color .18s ease, background-color .18s ease, transform .18s ease, color .18s ease;
+  display: inline-flex; height: 48px; align-items: center; justify-content: center; gap: 6px; padding: 0 6px; border: 1px solid var(--wl-ghost-line); border-radius: 16px;
+  background: var(--wl-ghost); color: var(--wl-ghost-text); font-size: 13px; font-weight: 600; white-space: nowrap;
+  transition: border-color .2s ease, background-color .2s ease, color .2s ease;
 }
-.wv-login-ssobtn:hover:not(:disabled) { border-color: #E9CDB4; background: #FFF9F3; color: var(--wl-ink); transform: translateY(-1px); }
-:root[data-theme="dark"] .wv-login-ssobtn { border-color: var(--wl-line); color: var(--wl-muted); }
-.wv-login-tick { display: inline-flex; width: 17px; height: 17px; align-items: center; justify-content: center; border: 1px solid #E4D2C1; border-radius: 5px; background: var(--wl-field); color: #fff; transition: background-color .18s ease, border-color .18s ease; }
+.wv-login-ssobtn:hover:not(:disabled) { border-color: var(--wl-ghost-line-hover); background: var(--wl-ghost-hover); color: var(--wl-ink); }
+.wv-login-ssobtn.is-off { opacity: 0.7; }
+.wv-login-tick { display: inline-flex; width: 19px; height: 19px; align-items: center; justify-content: center; border: 1px solid var(--wl-ghost-line); border-radius: 6px; background: var(--wl-field); color: var(--wl-btn-text); transition: background-color .18s ease, border-color .18s ease; }
 .wv-login-tick svg { opacity: 0; transition: opacity .18s ease; }
 .wv-login-keep input:checked + .wv-login-tick { border-color: var(--wl-orange); background: var(--wl-orange); }
 .wv-login-keep input:checked + .wv-login-tick svg { opacity: 1; }
-.wv-login-keep input:focus-visible + .wv-login-tick { box-shadow: 0 0 0 4px rgba(255, 122, 61, 0.2); }
-.wv-login-off { padding: 14px 16px; border: 1px solid var(--wl-card-line); border-radius: 14px; background: var(--wl-field); color: var(--wl-muted); font-size: 13px; line-height: 1.7; }
-.wv-login-guest { display: flex; width: 100%; height: 42px; align-items: center; justify-content: center; gap: 6px; margin-top: 12px; border: 1px dashed #F0C7A5; border-radius: 12px; background: #FFF8F1; color: #C2541A; font-size: 13px; font-weight: 600; transition: background-color .18s ease, border-color .18s ease; }
-.wv-login-guest span { color: #A2968A; font-size: 11.5px; font-weight: 400; }
-.wv-login-guest:hover:not(:disabled) { border-color: var(--wl-orange); background: #FFF1E3; }
-:root[data-theme="dark"] .wv-login-guest { border-color: #7F3314; background: #2A1E17; color: #FFAF85; }
+.wv-login-keep input:focus-visible + .wv-login-tick { box-shadow: 0 0 0 4px rgba(255, 122, 61, 0.25); }
+.wv-login-off { padding: 14px 16px; border: 1px solid var(--wl-line); border-radius: 16px; background: var(--wl-field); color: var(--wl-muted); font-size: 13px; line-height: 1.7; }
+.wv-login-guest { display: flex; width: 100%; height: 48px; align-items: center; justify-content: center; gap: 6px; margin-top: 10px; border: 1px dashed var(--wl-ghost-line-hover); border-radius: 16px; background: var(--wl-ghost); color: var(--wl-orange); font-size: 13.5px; font-weight: 700; transition: background-color .2s ease, border-color .2s ease; }
+.wv-login-guest span { color: var(--wl-muted); font-size: 11.5px; font-weight: 400; }
+.wv-login-guest:hover:not(:disabled) { border-color: var(--wl-orange); background: var(--wl-ghost-hover); }
+.wv-login-link { text-decoration: none; border-style: solid; }
 /* 登录页「邀请登录」：成员邀请 / 重置和体验链接共用 */
-.wv-login-invite { display: flex; flex-direction: column; gap: 6px; padding: 14px 16px; border: 1px solid var(--wl-card-line); border-radius: 14px; background: var(--wl-field); color: var(--wl-ink); font-size: 13px; line-height: 1.6; }
+.wv-login-invite { display: flex; flex-direction: column; gap: 6px; padding: 14px 16px; border: 1px solid var(--wl-line); border-radius: 16px; background: var(--wl-field); color: var(--wl-ink); font-size: 13px; line-height: 1.6; }
 .wv-login-invite b { font-size: 14px; font-weight: 700; }
 .wv-login-invite dl { display: flex; flex-direction: column; gap: 4px; margin: 4px 0 0; }
 .wv-login-invite dl div { display: flex; gap: 8px; }
@@ -5804,60 +5834,50 @@ button.nv-nav-item { width: 100%; text-align: left; }
 .wv-login-invite .wv-login-invite-change:hover { text-decoration: underline; }
 .wv-login-fields .wv-login-sso { margin-top: 0; }
 .wv-login-hint { color: var(--wl-muted); font-size: 12px; line-height: 1.7; }
-.wv-login-note { margin-top: 24px; color: #B3A9A0; font-size: 11.5px; line-height: 1.6; text-align: center; }
-/* 首次安装向导（Figma 84～87）：步骤条沿用登录方式切换的样式，当前步骤白底 */
+.wv-login-note { margin-top: 20px; color: var(--wl-faint); font-size: 12px; line-height: 1.6; text-align: center; }
+/* 首次安装向导（Figma 84～87）：步骤条沿用登录方式切换的样式 */
 .wv-setup-steps { list-style: none; margin-bottom: 0; }
-.wv-setup-steps li { flex: 1; padding: 8px 0; border-radius: 999px; color: #A2968A; font-size: 12px; font-weight: 500; text-align: center; white-space: nowrap; }
+.wv-setup-steps li { flex: 1; padding: 8px 0; border-radius: 12px; color: var(--wl-seg-text); font-size: 12px; font-weight: 600; text-align: center; white-space: nowrap; }
 .wv-setup-steps li[data-done] { color: var(--wl-muted); }
-.wv-setup-steps li[aria-current="step"] { background: var(--wl-card); color: var(--wl-ink); font-weight: 700; box-shadow: 0 2px 6px rgba(196, 121, 73, 0.14); }
+.wv-setup-steps li[aria-current="step"] { background: var(--wl-seg-on); color: var(--wl-ink); font-weight: 700; box-shadow: 0 2px 8px -2px rgba(120, 68, 32, 0.18); }
 .wv-setup-hint { margin-top: -6px; color: var(--wl-muted); font-size: 12px; line-height: 1.7; }
 .wv-setup-hint code { padding: 1px 5px; border-radius: 6px; background: var(--wl-field); color: var(--wl-ink); font-size: 11.5px; overflow-wrap: anywhere; }
-.wv-setup-check { display: flex; align-items: flex-start; gap: 8px; padding: 10px 12px; border: 1px solid var(--wl-line); border-radius: 10px; background: var(--wl-field); cursor: pointer; }
+.wv-setup-check { display: flex; align-items: flex-start; gap: 8px; padding: 10px 12px; border: 1px solid var(--wl-line); border-radius: 12px; background: var(--wl-field); cursor: pointer; }
 .wv-setup-check input { margin-top: 3px; accent-color: var(--wl-orange); }
 .wv-setup-check span { display: flex; flex-direction: column; gap: 2px; }
 .wv-setup-check b { color: var(--wl-ink); font-size: 13px; font-weight: 500; }
 .wv-setup-check small { color: var(--wl-muted); font-size: 12px; line-height: 1.6; }
-.wv-setup-skip { align-self: center; margin-top: -6px; color: var(--wl-link); font-size: 12.5px; font-weight: 500; }
-.wv-setup-skip:hover { color: #C94A12; }
+.wv-setup-skip { align-self: center; margin-top: -6px; color: var(--wl-link); font-size: 12.5px; font-weight: 600; }
+.wv-setup-skip:hover { color: var(--wl-orange); }
 .wv-setup-todo { display: flex; flex-direction: column; gap: 10px; }
-.wv-setup-todo a { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; border: 1px solid var(--wl-card-line); border-radius: 12px; background: var(--wl-field); color: var(--wl-ink); font-size: 14px; font-weight: 500; transition: border-color .18s ease, background-color .18s ease; }
-.wv-setup-todo a:hover { border-color: #E9CDB4; background: #FFF9F3; }
+.wv-setup-todo a { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; border: 1px solid var(--wl-line); border-radius: 14px; background: var(--wl-field); color: var(--wl-ink); font-size: 14px; font-weight: 500; transition: border-color .18s ease, background-color .18s ease; }
+.wv-setup-todo a:hover { border-color: var(--wl-line-hover); background: var(--wl-field-focus); }
 .wv-setup-where { display: inline-flex; align-items: center; gap: 4px; color: var(--wl-link); font-size: 12px; font-weight: 400; white-space: nowrap; }
 .wv-login a.wv-login-btn { display: inline-flex; align-items: center; justify-content: center; }
 
-/* ≥1024：左右分栏 */
-@media (min-width: 1024px) {
-  .wv-login { height: 100vh; height: 100dvh; overflow: hidden; }
-  .wv-login-stage { width: 55%; flex-shrink: 0; border-right: 1px solid #EFDCC8; }
-  .wv-login-copy { height: 100%; padding: 48px 56px 0; }
-  .wv-login-headline { max-width: 620px; margin-top: 92px; }
-  .wv-login-headline h2 { font-size: 46px; line-height: 1.24; }
-  .wv-login-headline p { max-width: 430px; margin-top: 24px; font-size: 15px; }
-  .wv-login-tags { margin-top: 36px; }
-  .wv-login-side { padding: 24px 48px; }
+@media (min-width: 640px) {
+  .wv-login-card { padding: 40px; }
 }
-@media (min-width: 1024px) and (max-height: 740px) {
-  .wv-login-headline { margin-top: 48px; }
-  .wv-login-headline h2 { font-size: 38px; }
-  .wv-login-card { padding: 28px 32px; }
+/* ≥1280：卡片靠右，给左侧小围留出位置 */
+@media (min-width: 1280px) {
+  .wv-login-side { justify-content: flex-end; padding: 40px 104px 40px 6vw; }
 }
-@media (min-width: 1024px) and (max-width: 1279px) {
-  .wv-login-copy { padding: 40px 40px 0; }
-  .wv-login-headline h2 { font-size: 38px; }
+@media (max-height: 760px) and (min-width: 640px) {
+  .wv-login-card { padding: 28px 36px; }
+  .wv-login-title { margin-top: 20px; font-size: 28px; }
+  .wv-login-fields { gap: 12px; margin-top: 18px; }
 }
-/* <1024：上面一条主视觉（只放品牌和标题），下面是卡片 */
+/* <1024：图片偏向小围，卡片居中略透出背景 */
 @media (max-width: 1023px) {
-  .wv-login { flex-direction: column; }
-  .wv-login-stage { height: 300px; flex-shrink: 0; }
-  .wv-login-art { object-position: 20% 100%; }
-  .wv-login-veil { height: 70%; }
-  .wv-login-copy { padding: 20px 20px 0; }
-  .wv-login-headline { margin-top: 20px; }
-  .wv-login-headline h2 { font-size: 28px; line-height: 1.3; }
-  .wv-login-headline p, .wv-login-tags { display: none; }
-  .wv-login-side { align-items: flex-start; margin-top: -40px; background: transparent; }
-  .wv-login-blob { display: none; }
-  .wv-login-card { padding: 28px 24px; }
+  .wv-login-art { object-position: 22% 100%; }
+  .wv-login .wv-login-card { --wl-card: color-mix(in srgb, var(--wl-card-solid) 92%, transparent); }
+}
+@media (max-width: 420px) {
+  .wv-login-ssobtn svg { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wv-login .wv-login-btn, .wv-login-arrow { transition: none; }
+  .wv-login .wv-login-btn:hover:not(:disabled), .wv-login-btn:hover .wv-login-arrow { transform: none; }
 }
 
 /* 小围（T18）：AI 头像、空状态插图 */
@@ -6310,3 +6330,9 @@ button.nv-nav-item { width: 100%; text-align: left; }
 .nv-wb-activity { margin-top: 8px; }
 @media (max-width: 1023px) { .nv-wb-body { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 640px) { .nv-wb-hero { flex-wrap: wrap; } .nv-wb-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* 11-26 动手模式：用个人能力生成文档的步骤带「打开文档」入口 */
+.nv-agent-list li.is-doc { flex-wrap: wrap; }
+.nv-agent-list li.is-running .nv-agent-mark { height: 12px; border: 2px solid var(--nv-accent-default); border-right-color: transparent; border-radius: 999px; animation: nv-agent-spin 0.9s linear infinite; }
+@keyframes nv-agent-spin { to { transform: rotate(360deg); } }
+.nv-agent-doclink { margin-left: 6px; font-size: 12px; }

@@ -1,4 +1,5 @@
 import type { SessionUser } from "../auth";
+import { parseLoginLinks } from "../shared/login-links";
 import { guestDemoEnabled } from "./guest";
 import { prisma } from "@pm-collab/db/prisma";
 import { ADMIN_ROLE } from "../shared/roles-shared";
@@ -30,6 +31,8 @@ export async function loginOptions(orgCode: string | null) {
     email: kinds.includes("email"),
     sms: kinds.includes("sms"),
     guestDemo: await guestDemoEnabled(),
+    // 11-25 登录页额外入口（如另一套独立部署的版本），来自环境变量 LOGIN_ENTRY_LINKS
+    links: parseLoginLinks(process.env.LOGIN_ENTRY_LINKS),
   };
 }
 

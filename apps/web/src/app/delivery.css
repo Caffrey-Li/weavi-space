@@ -600,3 +600,16 @@ html.nv-doc-maxed { overflow: hidden; }
 .nv-dds-name { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; font-weight: 500; }
 .nv-dds-meta { color: var(--nv-text-tertiary); font-size: 12px; }
 .doc-max-btn { display: inline-flex; align-items: center; gap: 4px; }
+
+/* 11-26 待确认问题：PRD 对话最上面的固定清单 + 正文里黄色「待确认」标签的定位闪烁 */
+.nv-dl-pending { flex: none; margin: 10px 16px 0; padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--nv-warning-fg, #B45309) 30%, transparent); border-radius: 12px; background: color-mix(in srgb, var(--nv-warning-bg, #FEF3C7) 75%, var(--nv-bg-surface)); }
+.nv-dl-pending-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; }
+.nv-dl-pending-head b { color: var(--nv-text-primary); font-size: 13px; }
+.nv-dl-pending-head > span { min-width: 18px; padding: 0 6px; border-radius: 999px; background: var(--nv-warning-fg, #B45309); color: #fff; font-size: 11px; font-weight: 600; line-height: 18px; text-align: center; }
+.nv-dl-pending-head small { flex-basis: 100%; color: var(--nv-text-tertiary); font-size: 11.5px; }
+.nv-dl-pending ol { display: flex; max-height: 200px; flex-direction: column; gap: 6px; margin: 8px 0 0; padding: 0; overflow-y: auto; list-style: none; }
+.nv-dl-pending li { display: flex; align-items: flex-start; gap: 8px; color: var(--nv-text-primary); font-size: 12.5px; line-height: 1.6; }
+.nv-dl-pending li > span:first-child { min-width: 0; flex: 1; }
+.nv-dl-pending-acts { display: inline-flex; flex: none; gap: 8px; font-size: 12px; }
+.doc-status.is-flash { animation: doc-pending-flash 1.6s ease-out 1; }
+@keyframes doc-pending-flash { 0%, 40% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--nv-warning-fg, #B45309) 35%, transparent); } 100% { box-shadow: 0 0 0 0 transparent; } }

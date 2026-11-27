@@ -34,6 +34,7 @@ export function AppRail({
         href={s.href}
         className={`nv-rail-item${active ? " is-active" : ""}`}
         aria-current={active ? "true" : undefined}
+        title={SECTION_LABEL[s.key]}
       >
         <span className="nv-rail-icon">
           <Icon size={18} aria-hidden="true" />

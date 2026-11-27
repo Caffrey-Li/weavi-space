@@ -34,8 +34,34 @@ function calloutPanels(html: string) {
 }
 
 /** Markdown → 清洗后的文档 HTML（h4 以下降成 h3，编辑器只有三级标题；mermaid / 公式代码块保留语言，阅读时渲染） */
+/**
+ * 11-26 待确认标记：模型在正文里用【待确认 Q1】标出和「待确认问题」里第 1 个问题有关的位置，
+ * 转成文档里的黄色状态标签（doc-status warning，文字「待确认 Q1」），读文档时一眼能看到哪里还没定。代码块里的不动。
+ */
+const PENDING_MARK = /[【〔[]\s*待确认\s*(Q\s*\d{1,3})?\s*[】〕\]]/gi;
+export function markPending(md: string) {
+  return String(md || "")
+    .split(/(```[\s\S]*?```)/g)
+    .map((part, i) => (i % 2 ? part : part.replace(PENDING_MARK, (_m, q: string | undefined) => `<span class="doc-status" data-tone="warning">待确认${q ? ` ${q.replace(/\s+/g, "").toUpperCase()}` : ""}</span>`)))
+    .join("");
+}
+
+/** 正文里还留着的待确认标签（Q1、Q2…；没编号的记为「待确认」） */
+export function pendingMarks(html: string): string[] {
+  const out: string[] = [];
+  for (const m of String(html || "").matchAll(/<span class="doc-status" data-tone="warning">待确认(?:\s*(Q\d{1,3}))?<\/span>/g)) out.push(m[1] || "待确认");
+  return out;
+}
+
+/** 还没处理的待确认内容：文末「待确认问题」的条目 + 正文里的待确认标签 */
+export function unresolved(html: string) {
+  const questions = openQuestions(html);
+  const marks = pendingMarks(html);
+  return { questions, marks, count: Math.max(questions.length, new Set(marks).size) };
+}
+
 export function mdToHtml(md: string) {
-  const raw = marked.parse(mathBlocks(String(md || "")), { async: false, gfm: true, breaks: false }) as string;
+  const raw = marked.parse(mathBlocks(markPending(String(md || ""))), { async: false, gfm: true, breaks: false }) as string;
   return sanitizeDocHtml(calloutPanels(raw.replace(/<(\/?)h[4-6]\b/g, "<$1h3")));
 }
 

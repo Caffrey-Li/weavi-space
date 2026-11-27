@@ -37,7 +37,7 @@ const key = (id: string, what: GenWhat) => `${id}:${what}`;
  * T53 实时文档：生成中的完整正文只放在本进程内存里（不落库），文档区按它实时显示。
  * 生成 PRD / 用例由 Tracker 写；测试报告由 skillReport 写。生成结束（成功、失败、停止）就删掉。
  */
-export type LiveWhat = GenWhat | "report" | "chat";
+export type LiveWhat = GenWhat | "report" | "chat" | "doc";
 type Live = { text: string; think: string; title: string; startedAt: number; lastAt: number };
 const lives = new Map<string, Live>();
 const LIVE_MAX = 300_000;

@@ -4,7 +4,7 @@ import { useId, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { ArrowRight, Eye, EyeOff } from "lucide-react";
 import { Field } from "@/components/ui/Field";
-import { LoginStage } from "@/components/auth/LoginStage";
+import { LoginBrand, LoginStage } from "@/components/auth/LoginStage";
 
 type Step = "code" | "admin" | "basics" | "done";
 const STEPS: { key: Step; label: string }[] = [
@@ -93,9 +93,8 @@ export function SetupWizard({ initialStep, defaultSystemName }: { initialStep: S
     <div className="nv-login wv-login">
       <LoginStage />
       <main className="wv-login-side">
-        <span className="wv-login-blob is-1" aria-hidden="true" />
-        <span className="wv-login-blob is-2" aria-hidden="true" />
         <div className="wv-login-card">
+          <LoginBrand />
           <h1 className="wv-login-title">{titles[step][0]}</h1>
           <p className="wv-login-sub">{titles[step][1]}</p>
           <ol className="wv-login-seg wv-setup-steps" aria-label="安装步骤">

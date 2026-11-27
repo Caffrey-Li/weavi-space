@@ -1,10 +1,11 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import { Check, ChevronDown, ChevronRight, Square, X } from "lucide-react";
 
 /** 动手模式（T27）的一次任务：步骤列表、等你确认的卡片、用量。Figma「76 T27 · 90 / 91」 */
-export type AgentStepView = { id: string; seq: number; kind: string; tool: string | null; level: string | null; summary: string; status: string };
+export type AgentStepView = { id: string; seq: number; kind: string; tool: string | null; level: string | null; summary: string; status: string; args?: unknown };
 export type AgentTaskView = {
   id: string;
   status: "queued" | "running" | "waiting" | "done" | "failed" | "cancelled";
@@ -113,11 +114,17 @@ export function AgentRun({
         {showSteps ? (
           <ol className="nv-agent-list">
             {rows.map((s) => (
-              <li key={s.id} className={`is-${s.status}`}>
+              <li key={s.id} className={`is-${s.status}${s.kind === "doc" ? " is-doc" : ""}`}>
                 <span className="nv-agent-mark" aria-hidden="true">
-                  {s.status === "done" || s.status === "approved" ? "✓" : s.status === "waiting" ? "" : "✕"}
+                  {s.status === "done" || s.status === "approved" ? "✓" : s.status === "waiting" || s.status === "running" ? "" : "✕"}
                 </span>
                 <span>{s.summary}</span>
+                {/* 11-26 用个人能力生成文档：正文实时写进文档，这里给入口 */}
+                {s.kind === "doc" && typeof (s.args as { href?: unknown } | undefined)?.href === "string" ? (
+                  <Link className="text-link nv-agent-doclink" href={(s.args as { href: string }).href}>
+                    {s.status === "running" ? "打开文档看实时内容" : "打开文档"}
+                  </Link>
+                ) : null}
               </li>
             ))}
             {task.status === "running" || task.status === "queued" ? (
