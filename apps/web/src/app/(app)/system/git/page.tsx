@@ -16,7 +16,7 @@ export default async function GitSettingsPage() {
         <div className="nv-set">
           <header className="nv-set-title">
             <h1>代码仓库</h1>
-            <p>连接 GitLab（gitlab.com 或公司自建），再到项目概览「代码仓库」里绑定具体仓库。分支名、提交说明、MR 标题里写上需求编号（如 R1042）或任务编号（如 T1562）就会自动关联：推送后任务进入进行中，MR 合并后开发任务完成，打标签后对应发版上线。令牌只存密文，界面只显示后四位。</p>
+            <p>连接 GitLab 后，在项目概览里绑定仓库；分支名、提交说明里写需求编号（R1042）或任务编号（T1562）即自动关联。</p>
           </header>
           <GitConnectionsPanel />
         </div>

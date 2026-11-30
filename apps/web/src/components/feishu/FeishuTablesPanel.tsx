@@ -10,6 +10,7 @@ import { Pagination } from "@/components/ui/Pagination";
 import { useToast } from "@/components/ui/Toast";
 import { LinkModal, autoEveryLabel, type FieldDef, type LinkView } from "./LinkModal";
 import { PreviewModal } from "./PreviewModal";
+import { FeishuSetupGuide, isFeishuSetupError } from "./FeishuSetupGuide";
 
 type RunSummary = { at: string; by: string; auto?: boolean; created: number; updated: number; skipped: number; appended: number; errors: string[] };
 export type LinkRow = LinkView & {
@@ -71,6 +72,7 @@ export function FeishuTablesPanel() {
   const [pageSize, setPageSize] = useState(10);
   const [runPage, setRunPage] = useState(1);
   const [runSize, setRunSize] = useState(20);
+  const [guide, setGuide] = useState(false);
   useEffect(() => setPage(1), [scope]);
   useEffect(() => {
     try {
@@ -109,6 +111,19 @@ export function FeishuTablesPanel() {
     void load();
   }
 
+  /** 新建连接保存后（或粘贴的表格已连接过）立即从飞书拉取，结果刷新在列表里 */
+  async function pullNow(id: string, name: string) {
+    setEdit(null);
+    toast.success(`正在从飞书拉取「${name}」…`);
+    const res = await fetch(`/api/feishu-tables/${id}/sync`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ direction: "pull", apply: true }) });
+    const d = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      if (isFeishuSetupError(d.error)) setGuide(true);
+      else toast.error(d.error || "同步失败");
+    } else toast.success(d.message || "同步完成");
+    void load();
+  }
+
   if (!data) return error ? <p className="nv-set-error">{error}</p> : <p className="nv-set-hint">正在读取…</p>;
 
   return (
@@ -119,14 +134,22 @@ export function FeishuTablesPanel() {
           <p>连接飞书电子表格或多维表格，作为需求或 Bug 的入口和回写路径。首次同步必须先「从飞书拉取」；之后「回写飞书」以系统为准，手动执行前都会先预览变更；自动同步只能选一个方向（自动拉取或自动回写）。</p>
         </div>
         {data.canManage ? (
-          <button type="button" className="btn-primary nv-head-btn" onClick={() => setEdit("new")}>
+          <button
+            type="button"
+            className="btn-primary nv-head-btn"
+            onClick={() => setEdit("new")}
+          >
             <Plus size={14} aria-hidden="true" />
             新建连接
           </button>
         ) : null}
       </header>
 
-      <Banner title="使用前在飞书开发者后台为应用开通「电子表格」「多维表格」权限，并在表格右上角 ··· › 添加文档应用，把本应用加为可编辑协作者。" />
+      <Banner title="使用前在飞书开发者后台为应用开通「电子表格」「多维表格」权限，并在表格右上角 ··· › 添加文档应用，把本应用加为可编辑协作者。">
+        <button type="button" className="nv-fsg-link" onClick={() => setGuide(true)}>
+          查看飞书应用配置步骤 ›
+        </button>
+      </Banner>
 
       {data.links.length ? (
         <div className="nv-pform-seg nv-ftab-scope" role="group" aria-label="按可见范围筛选">
@@ -252,9 +275,13 @@ export function FeishuTablesPanel() {
           fieldsByTarget={{ requirement: data.fields, bug: data.bugFields }}
           link={edit === "new" ? null : edit}
           onClose={() => setEdit(null)}
-          onSaved={(name) => {
+          onNeedSetup={() => (setEdit(null), setGuide(true))}
+          existing={data.links}
+          onSyncExisting={(id, name) => void pullNow(id, name)}
+          onSaved={(name, id) => {
+            if (edit === "new" && id) return void pullNow(id, name);
             setEdit(null);
-            toast.success(edit === "new" ? `已新建连接「${name}」，可以先「从飞书拉取」` : "已保存连接");
+            toast.success("已保存连接");
             void load();
           }}
         />
@@ -264,6 +291,7 @@ export function FeishuTablesPanel() {
           link={preview.link}
           direction={preview.direction}
           onClose={() => setPreview(null)}
+          onNeedSetup={() => (setPreview(null), setGuide(true))}
           onDone={(msg) => {
             setPreview(null);
             toast.success(msg);
@@ -271,6 +299,7 @@ export function FeishuTablesPanel() {
           }}
         />
       ) : null}
+      <FeishuSetupGuide open={guide} onClose={() => setGuide(false)} reason="还没有配置飞书应用，暂时不能连接飞书表格。" />
     </>
   );
 }

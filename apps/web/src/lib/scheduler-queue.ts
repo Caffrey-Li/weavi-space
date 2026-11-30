@@ -8,6 +8,7 @@ import { autoUpdateTick } from "@pm-collab/core/skills/updater";
 import { ensureAgent } from "./agent-runner";
 import { runDueCloudDocSync } from "@pm-collab/core/cloud-docs/service";
 import { pollAllRepos } from "@pm-collab/core/git/service";
+import { runDueOrgSync } from "@pm-collab/core/orgs/feishu-sync";
 
 const QUEUE = {
   reminderScan: "nova-reminder-scan",
@@ -21,15 +22,22 @@ const QUEUE = {
   skillUpdate: "nova-skill-update",
   cloudDocScan: "nova-clouddoc-scan",
   gitPoll: "nova-git-poll",
+  orgSyncScan: "nova-orgsync-scan",
 } as const;
 const RETRIES = { policy: "exclusive" as const, retryLimit: 3, retryDelay: 30, retryBackoff: true, expireInSeconds: 900 };
 type Item = { id: string; scheduledAt: string };
 const globalQueue = globalThis as unknown as { __novaBoss?: Promise<PgBoss>; __novaBossRetry?: ReturnType<typeof setTimeout> };
 
+/** 任务队列自己的连接池大小：默认 3（队列任务少、每次很快），可用 PGBOSS_POOL_MAX 覆盖 */
+function poolMax() {
+  const n = Number(process.env.PGBOSS_POOL_MAX);
+  return Number.isInteger(n) && n > 0 ? n : 3;
+}
+
 async function initialize() {
   const connectionString = process.env.DATABASE_URL;
   if (!connectionString) throw new Error("缺少数据库连接配置");
-  const boss = new PgBoss({ connectionString, schema: "nova_jobs" });
+  const boss = new PgBoss({ connectionString, schema: "nova_jobs", max: poolMax() });
   boss.on("error", () => console.error("[任务队列] 数据库或队列发生错误"));
   try {
     await boss.start();
@@ -70,6 +78,11 @@ async function initialize() {
       const n = await pollAllRepos();
       if (n) console.log(`[GitLab] 拉取了 ${n} 个仓库`);
     });
+    // 飞书组织自动同步（11-29）：每小时看一次，到了企业设定的整点才执行
+    await boss.work(QUEUE.orgSyncScan, async () => {
+      const n = await runDueOrgSync();
+      if (n) console.log(`[组织同步] 自动同步了 ${n} 个企业`);
+    });
     await boss.work(QUEUE.purge, async () => {
       const n = await purgeExpiredForQueue();
       if (n) console.log(`[回收站] 已自动彻底删除 ${n} 项超过保留期的内容`);
@@ -82,6 +95,7 @@ async function initialize() {
     await boss.sendAfter(QUEUE.skillUpdate, {}, {}, 60);
     await boss.schedule(QUEUE.cloudDocScan, "41 * * * *");
     await boss.schedule(QUEUE.gitPoll, "*/5 * * * *");
+    await boss.schedule(QUEUE.orgSyncScan, "3 * * * *");
     await boss.sendAfter(QUEUE.cloudDocScan, {}, {}, 90);
     return boss;
   } catch (e) {

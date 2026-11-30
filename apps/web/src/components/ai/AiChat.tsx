@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Check, ChevronDown, Copy, Cpu, Folder, FolderOpen, Hand, X } from "lucide-react";
+import { fmtDate } from "@/lib/utils";
 import { readLocalFolder, type LocalFolder } from "@/lib/local-folder";
 import { WorkHeader } from "@/components/layout/WorkHeader";
 import { ActionMenu } from "@/components/ui/ActionMenu";
@@ -61,6 +62,10 @@ export function AiChat({ projects }: { projects: { id: string; name: string }[] 
   const toast = useToast();
   const confirm = useConfirm();
   const chatId = sp.get("c") || "";
+  // 从侧栏点项目进来：新对话默认就在这个项目里
+  const projectParam = chatId ? "" : sp.get("p") || "";
+  const inProject = projects.find((p) => p.id === projectParam) || null;
+  const [projectChats, setProjectChats] = useState<{ id: string; title: string; updatedAt: string }[]>([]);
   const [messages, setMessages] = useState<Msg[]>([]);
   const [title, setTitle] = useState("");
   const [input, setInput] = useState("");
@@ -164,6 +169,8 @@ export function AiChat({ projects }: { projects: { id: string; name: string }[] 
       setMessages([]);
       setTasks({});
       setTitle("");
+      setScope(projectParam && projects.some((p) => p.id === projectParam) ? { kind: "project", projectId: projectParam } : { kind: "workspace" });
+      inputRef.current?.focus();
       return;
     }
     fetch(`/api/ai/conversations/${encodeURIComponent(chatId)}`, { cache: "no-store" })
@@ -178,11 +185,30 @@ export function AiChat({ projects }: { projects: { id: string; name: string }[] 
       })
       .catch(() => router.replace("/ai"));
     inputRef.current?.focus();
-  }, [chatId, router]);
+  }, [chatId, projectParam, projects, router]);
+
+  // 项目页：列出在这个项目里的对话（同常规对话产品的项目页）
+  useEffect(() => {
+    if (!inProject) return setProjectChats([]);
+    let alive = true;
+    fetch("/api/ai/conversations", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : { conversations: [] }))
+      .then((d: { conversations: { id: string; title: string; scope: string; projectId: string | null; updatedAt: string }[] }) => {
+        if (alive) setProjectChats((d.conversations || []).filter((c) => c.scope === "project" && c.projectId === inProject.id));
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [inProject]);
 
   useEffect(() => {
     listRef.current?.scrollTo({ top: listRef.current.scrollHeight });
   }, [messages.length, busy]);
+
+  // 当前对话所在的项目（面包屑用）：新对话看侧栏点进来的项目，旧对话看它的范围
+  const chatProject = inProject || (chatId && scope.kind === "project" ? projects.find((p) => p.id === scope.projectId) || null : null);
+  const empty = messages.length === 0 && !busy;
 
   const picked = options?.find((o) => `${o.credentialId}|${o.model}` === pick) || null;
   const scopeName = useMemo(
@@ -302,10 +328,143 @@ export function AiChat({ projects }: { projects: { id: string; name: string }[] 
     { key: "personal", label: "我的模型", items: (options || []).filter((o) => o.source === "personal") },
   ].filter((g) => g.items.length);
 
+  const composer = (
+    <form
+      className="nv-ai-input"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void ask(input);
+      }}
+    >
+      <div className="nv-ai-box">
+        <textarea
+          ref={inputRef}
+          value={input}
+          rows={1}
+          maxLength={4000}
+          placeholder={agentMode ? "交代一件事，小围会自己查、自己做，写数据前先问你…" : "问问项目进展，或让我新建需求、Bug…"}
+          aria-label="向 AI 助手提问"
+          onChange={(e) => setInput(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              void ask(input);
+            }
+          }}
+        />
+        <div className="nv-ai-box-row">
+          <div className="nv-prop-wrap">
+            <button type="button" className="nv-prop is-set" aria-expanded={modelOpen} onClick={() => setModelOpen((v) => !v)}>
+              <Cpu size={14} aria-hidden="true" />
+              {picked ? picked.label : "选择模型"}
+              <ChevronDown size={12} aria-hidden="true" />
+            </button>
+            {modelOpen ? (
+              <div className="nv-prop-pop is-up nv-ai-model-pop" role="listbox">
+                {groups.map((g) => (
+                  <div key={g.key}>
+                    <p className="nv-ai-pop-group">{g.label}</p>
+                    {g.items.map((o) => (
+                      <button
+                        key={`${o.credentialId}|${o.model}`}
+                        type="button"
+                        role="option"
+                        aria-selected={`${o.credentialId}|${o.model}` === pick}
+                        aria-disabled={o.disabled || undefined}
+                        title={o.reason}
+                        onClick={() => {
+                          if (o.disabled) return toast.error(o.reason || "token 不足");
+                          setPick(`${o.credentialId}|${o.model}`);
+                          setModelOpen(false);
+                        }}
+                      >
+                        {o.label}
+                        {o.disabled ? <span className="nv-ai-note"> · token 不足</span> : null}
+                      </button>
+                    ))}
+                  </div>
+                ))}
+                {quotaNote ? <p className="nv-ai-pop-group">{quotaNote}</p> : null}
+              </div>
+            ) : null}
+          </div>
+          <div className="nv-prop-wrap">
+            <button type="button" className="nv-prop is-set" aria-expanded={scopeOpen} onClick={() => setScopeOpen((v) => !v)}>
+              <Folder size={14} aria-hidden="true" />
+              范围：{scopeName}
+              <ChevronDown size={12} aria-hidden="true" />
+            </button>
+            {scopeOpen ? (
+              <div className="nv-prop-pop is-up" role="listbox" style={{ width: 240 }}>
+                {[{ id: "__none", name: "不关联数据" }, { id: "__ws", name: "工作区（我能看到的全部项目）" }, ...projects].map((p) => {
+                  const next: Scope = p.id === "__none" ? { kind: "none" } : p.id === "__ws" ? { kind: "workspace" } : { kind: "project", projectId: p.id };
+                  const sel = next.kind === scope.kind && (next.kind !== "project" || next.projectId === scope.projectId);
+                  return (
+                    <button
+                      key={p.id}
+                      type="button"
+                      role="option"
+                      aria-selected={sel}
+                      onClick={() => {
+                        setScope(next);
+                        setScopeOpen(false);
+                      }}
+                    >
+                      {p.name}
+                    </button>
+                  );
+                })}
+                {local ? (
+                  <button type="button" role="option" aria-selected={scope.kind === "local"} onClick={() => { setScope({ kind: "local" }); setScopeOpen(false); }}>
+                    本地 · {local.name}
+                  </button>
+                ) : null}
+                <div className="nv-menu-sep" role="separator" />
+                <button
+                  type="button"
+                  className="nv-ai-folder-btn"
+                  onClick={() => {
+                    setScopeOpen(false);
+                    folderRef.current?.click();
+                  }}
+                >
+                  <FolderOpen size={14} aria-hidden="true" />
+                  新建工作区：选择本地文件夹…
+                </button>
+              </div>
+            ) : null}
+          </div>
+          <button type="button" className={`nv-prop${agentMode ? " is-set nv-agent-chip" : ""}`} aria-pressed={agentMode} title="开启后小围会自己调用工具把事做完：读数据直接做，新建、修改先问你" onClick={toggleAgent}>
+            <Hand size={14} aria-hidden="true" />
+            动手模式：{agentMode ? "开" : "关"}
+          </button>
+          <input
+            ref={folderRef}
+            type="file"
+            className="sr-only"
+            tabIndex={-1}
+            aria-hidden="true"
+            multiple
+            {...({ webkitdirectory: "", directory: "" } as Record<string, string>)}
+            onChange={(e) => void onFolder(e.target.files)}
+          />
+          <span className="nv-ai-hint">{reading ? "正在读取文件夹…" : "Enter 发送 · Shift+Enter 换行"}</span>
+          <button type="submit" className="btn-primary nv-head-btn" disabled={!input.trim() || busy}>
+            发送
+          </button>
+        </div>
+      </div>
+    </form>
+  );
+
   return (
-    <div className="nv-ai">
+    <div className={`nv-ai${empty ? " is-empty" : ""}`}>
       <WorkHeader
-        crumbs={chatId ? [{ label: "AI 助手", href: "/ai", icon: "sparkles" }, { label: title || "对话" }] : [{ label: "AI 助手", icon: "sparkles" }]}
+        crumbs={[
+          { label: "AI 助手", href: chatId || inProject ? "/ai" : undefined, icon: "sparkles" },
+          ...(chatProject ? [{ label: chatProject.name, href: chatId ? `/ai?p=${chatProject.id}` : undefined }] : []),
+          ...(chatId ? [{ label: title || "对话" }] : []),
+        ]}
         actions={
           <>
             <span className={`nv-tag is-dot ${agentMode ? "is-accent" : "is-neutral"}`}>{agentMode ? "动手模式 · 写数据前先问你" : "新建、修改前会先请你确认"}</span>
@@ -313,7 +472,7 @@ export function AiChat({ projects }: { projects: { id: string; name: string }[] 
               <ActionMenu
                 label="对话操作"
                 items={[
-                  { label: "新对话", onSelect: () => router.push("/ai") },
+                  { label: "新对话", onSelect: () => router.push(chatProject ? `/ai?p=${chatProject.id}` : "/ai") },
                   { label: "删除这段对话", tone: "danger", onSelect: () => void removeChat() },
                 ]}
               />
@@ -325,7 +484,7 @@ export function AiChat({ projects }: { projects: { id: string; name: string }[] 
       <Modal open={noModelOpen} onClose={() => setNoModelOpen(false)} title="还没有可用的模型">
         <div className="space-y-4">
           <p className="text-sm text-nv-text-secondary">
-            小围需要先连上一个大模型才能回答问题。到「模型管理」添加自己的模型（填厂商和 API Key 即可），或者请企业超管配置企业模型。
+            小围需要先连上一个大模型才能回答问题。到「我的模型」添加自己的模型（填厂商和 API Key 即可），或者请企业超管配置企业模型。
           </p>
           <div className="flex flex-wrap items-center justify-end gap-2">
             <ModalCancelButton>稍后再说</ModalCancelButton>
@@ -340,7 +499,7 @@ export function AiChat({ projects }: { projects: { id: string; name: string }[] 
         <div className="nv-ai-col">
           {options && options.length === 0 ? (
             <div className="banner-warning nv-ai-banner" role="status">
-              还没有可用的模型。到 <Link href="/settings/models" className="text-link">设置 · 个人 · 模型管理</Link> 添加自己的模型，或请企业超管配置企业模型。
+              还没有可用的模型。到 <Link href="/settings/models" className="text-link">设置 · AI 能力 · 我的模型</Link> 添加自己的模型，或请企业超管配置企业模型。
             </div>
           ) : null}
           {scope.kind === "local" ? (
@@ -357,12 +516,18 @@ export function AiChat({ projects }: { projects: { id: string; name: string }[] 
               </div>
             )
           ) : null}
-          {messages.length === 0 ? (
-            <div className="nv-ai-empty">
-              <XiaoweiAvatar state="idle" size={96} decorative />
-              <p>可以问需求、Bug、发版的进展、逾期和负责人情况，也可以让我新建需求、Bug 或改状态（执行前会请你确认）。选「不关联数据」时就是普通对话。</p>
+          {empty ? (
+            <div className="nv-ai-hero">
+              <XiaoweiAvatar state="idle" size={72} decorative />
+              <h1>{inProject ? `在「${inProject.name}」里问点什么` : "有什么可以帮你？"}</h1>
+              <p>
+                {inProject
+                  ? "这里的对话默认只看这个项目的需求、Bug 和发版，也可以让我新建需求、Bug 或改状态（执行前会请你确认）。"
+                  : "可以问需求、Bug、发版的进展、逾期和负责人情况，也可以让我新建需求、Bug 或改状态（执行前会请你确认）。选「不关联数据」时就是普通对话。"}
+              </p>
             </div>
           ) : null}
+          {empty ? composer : null}
           {messages.map((m) =>
             m.role === "user" ? (
               <div key={m.id} className="nv-ai-q">
@@ -427,7 +592,7 @@ export function AiChat({ projects }: { projects: { id: string; name: string }[] 
               <XiaoweiAvatar state="thinking" decorative /> 小围正在思考…
             </p>
           ) : null}
-          {!busy && messages.length === 0 ? (
+          {empty ? (
             <div className="nv-ai-suggest">
               {SUGGESTIONS.map((s) => (
                 <button key={s} type="button" onClick={() => void ask(s)}>
@@ -436,135 +601,25 @@ export function AiChat({ projects }: { projects: { id: string; name: string }[] 
               ))}
             </div>
           ) : null}
+          {empty && inProject && projectChats.length ? (
+            <section className="nv-ai-project-chats" aria-label={`「${inProject.name}」里的对话`}>
+              <h2>这个项目里的对话</h2>
+              <ul>
+                {projectChats.map((c) => (
+                  <li key={c.id}>
+                    <Link href={`/ai?c=${c.id}`}>
+                      <span className="nv-ai-pc-title">{c.title}</span>
+                      <span className="nv-ai-pc-time">{fmtDate(c.updatedAt)}</span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
         </div>
       </div>
 
-      <form
-        className="nv-ai-input"
-        onSubmit={(e) => {
-          e.preventDefault();
-          void ask(input);
-        }}
-      >
-        <div className="nv-ai-box">
-          <textarea
-            ref={inputRef}
-            value={input}
-            rows={1}
-            maxLength={4000}
-            placeholder={agentMode ? "交代一件事，小围会自己查、自己做，写数据前先问你…" : "问问项目进展，或让我新建需求、Bug…"}
-            aria-label="向 AI 助手提问"
-            onChange={(e) => setInput(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-                e.preventDefault();
-                void ask(input);
-              }
-            }}
-          />
-          <div className="nv-ai-box-row">
-            <div className="nv-prop-wrap">
-              <button type="button" className="nv-prop is-set" aria-expanded={modelOpen} onClick={() => setModelOpen((v) => !v)}>
-                <Cpu size={14} aria-hidden="true" />
-                {picked ? picked.label : "选择模型"}
-                <ChevronDown size={12} aria-hidden="true" />
-              </button>
-              {modelOpen ? (
-                <div className="nv-prop-pop is-up nv-ai-model-pop" role="listbox">
-                  {groups.map((g) => (
-                    <div key={g.key}>
-                      <p className="nv-ai-pop-group">{g.label}</p>
-                      {g.items.map((o) => (
-                        <button
-                          key={`${o.credentialId}|${o.model}`}
-                          type="button"
-                          role="option"
-                          aria-selected={`${o.credentialId}|${o.model}` === pick}
-                          aria-disabled={o.disabled || undefined}
-                          title={o.reason}
-                          onClick={() => {
-                            if (o.disabled) return toast.error(o.reason || "token 不足");
-                            setPick(`${o.credentialId}|${o.model}`);
-                            setModelOpen(false);
-                          }}
-                        >
-                          {o.label}
-                          {o.disabled ? <span className="nv-ai-note"> · token 不足</span> : null}
-                        </button>
-                      ))}
-                    </div>
-                  ))}
-                  {quotaNote ? <p className="nv-ai-pop-group">{quotaNote}</p> : null}
-                </div>
-              ) : null}
-            </div>
-            <div className="nv-prop-wrap">
-              <button type="button" className="nv-prop is-set" aria-expanded={scopeOpen} onClick={() => setScopeOpen((v) => !v)}>
-                <Folder size={14} aria-hidden="true" />
-                范围：{scopeName}
-                <ChevronDown size={12} aria-hidden="true" />
-              </button>
-              {scopeOpen ? (
-                <div className="nv-prop-pop is-up" role="listbox" style={{ width: 240 }}>
-                  {[{ id: "__none", name: "不关联数据" }, { id: "__ws", name: "工作区（我能看到的全部项目）" }, ...projects].map((p) => {
-                    const next: Scope = p.id === "__none" ? { kind: "none" } : p.id === "__ws" ? { kind: "workspace" } : { kind: "project", projectId: p.id };
-                    const sel = next.kind === scope.kind && (next.kind !== "project" || next.projectId === scope.projectId);
-                    return (
-                      <button
-                        key={p.id}
-                        type="button"
-                        role="option"
-                        aria-selected={sel}
-                        onClick={() => {
-                          setScope(next);
-                          setScopeOpen(false);
-                        }}
-                      >
-                        {p.name}
-                      </button>
-                    );
-                  })}
-                  {local ? (
-                    <button type="button" role="option" aria-selected={scope.kind === "local"} onClick={() => { setScope({ kind: "local" }); setScopeOpen(false); }}>
-                      本地 · {local.name}
-                    </button>
-                  ) : null}
-                  <div className="nv-menu-sep" role="separator" />
-                  <button
-                    type="button"
-                    className="nv-ai-folder-btn"
-                    onClick={() => {
-                      setScopeOpen(false);
-                      folderRef.current?.click();
-                    }}
-                  >
-                    <FolderOpen size={14} aria-hidden="true" />
-                    新建工作区：选择本地文件夹…
-                  </button>
-                </div>
-              ) : null}
-            </div>
-            <button type="button" className={`nv-prop${agentMode ? " is-set nv-agent-chip" : ""}`} aria-pressed={agentMode} title="开启后小围会自己调用工具把事做完：读数据直接做，新建、修改先问你" onClick={toggleAgent}>
-              <Hand size={14} aria-hidden="true" />
-              动手模式：{agentMode ? "开" : "关"}
-            </button>
-            <input
-              ref={folderRef}
-              type="file"
-              className="sr-only"
-              tabIndex={-1}
-              aria-hidden="true"
-              multiple
-              {...({ webkitdirectory: "", directory: "" } as Record<string, string>)}
-              onChange={(e) => void onFolder(e.target.files)}
-            />
-            <span className="nv-ai-hint">{reading ? "正在读取文件夹…" : "Enter 发送 · Shift+Enter 换行"}</span>
-            <button type="submit" className="btn-primary nv-head-btn" disabled={!input.trim() || busy}>
-              发送
-            </button>
-          </div>
-        </div>
-      </form>
+      {empty ? null : composer}
     </div>
   );
 }

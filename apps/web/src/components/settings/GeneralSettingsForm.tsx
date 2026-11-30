@@ -3,9 +3,10 @@
 import { useId, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useToast } from "@/components/ui/Toast";
+import { SettingRow } from "@/components/ui/SettingRow";
 import { TIMEZONES, type SystemSettings } from "@/lib/system-settings-shared";
 
-/** 设置 · 常规（Figma 19）的表单：标志 + 名称、两列字段、更新设置 */
+/** 系统 · 常规：标志、名称、访问地址、时区、每周起始日，一行一项（11-28） */
 export function GeneralSettingsForm({ initial, appUrl, canEdit }: { initial: SystemSettings; appUrl: string; canEdit: boolean }) {
   const router = useRouter();
   const toast = useToast();
@@ -14,7 +15,8 @@ export function GeneralSettingsForm({ initial, appUrl, canEdit }: { initial: Sys
   const [form, setForm] = useState(initial);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  const dirty = JSON.stringify(form) !== JSON.stringify(initial);
+  // 只比较「保存」会提交的字段（标志选好就单独保存了）；没改动时保存按钮置灰（11-29 与研发流程等页面统一）
+  const dirty = form.name.trim() !== initial.name || form.timezone !== initial.timezone || form.weekStart !== initial.weekStart;
 
   async function save(patch: Partial<SystemSettings>, okText: string) {
     setSaving(true);
@@ -52,28 +54,36 @@ export function GeneralSettingsForm({ initial, appUrl, canEdit }: { initial: Sys
   const letter = (form.name || "N").slice(0, 1).toUpperCase();
 
   return (
-    <div className="nv-set">
-      <div className="nv-sys-head">
-        <span className="nv-sys-logo" aria-hidden="true">
-          {form.logo ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={form.logo} alt="" />
-          ) : (
-            letter
-          )}
-        </span>
-        <span className="nv-sys-head-text">
-          <b>{form.name || "未命名系统"}</b>
-          <span>{appUrl || "—"}</span>
+    <form
+      className="nv-set"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!form.name.trim()) return setError("请填写系统名称");
+        if (!dirty || saving) return;
+        void save({ name: form.name.trim(), timezone: form.timezone, weekStart: form.weekStart }, "已更新设置");
+      }}
+    >
+      {error ? (
+        <div role="alert" className="banner-error">
+          {error}
+        </div>
+      ) : null}
+      <div className="nv-srows">
+        <SettingRow label="系统标志" hint="PNG、JPG、WebP 或 SVG，不超过 200KB">
+          <span className="nv-sys-logo is-sm" aria-hidden="true">
+            {form.logo ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={form.logo} alt="" />
+            ) : (
+              letter
+            )}
+          </span>
           {canEdit ? (
-            <span className="nv-sys-logo-acts">
-              <button type="button" className="nv-sys-link" disabled={saving} onClick={() => file.current?.click()}>
-                上传标志
-              </button>
+            <>
               {form.logo ? (
                 <button
                   type="button"
-                  className="nv-sys-link is-muted"
+                  className="btn-ghost nv-head-btn"
                   disabled={saving}
                   onClick={async () => {
                     if (await save({ logo: "" }, "已恢复默认标志")) setForm((v) => ({ ...v, logo: "" }));
@@ -82,6 +92,9 @@ export function GeneralSettingsForm({ initial, appUrl, canEdit }: { initial: Sys
                   恢复默认
                 </button>
               ) : null}
+              <button type="button" className="btn-secondary nv-head-btn" disabled={saving} onClick={() => file.current?.click()}>
+                上传
+              </button>
               <input
                 ref={file}
                 type="file"
@@ -92,81 +105,45 @@ export function GeneralSettingsForm({ initial, appUrl, canEdit }: { initial: Sys
                   e.target.value = "";
                 }}
               />
-            </span>
+            </>
           ) : null}
-        </span>
+        </SettingRow>
+        <SettingRow label="系统名称" hint="显示在左上角和浏览器标签页" htmlFor={`${id}-name`}>
+          <input id={`${id}-name`} className="input" value={form.name} maxLength={30} required disabled={!canEdit} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+        </SettingRow>
+        <SettingRow label="访问地址" hint="部署时用环境变量 APP_URL 配置">
+          <span className="nv-srow-val">{appUrl || "—"}</span>
+        </SettingRow>
+        <SettingRow label="默认时区" htmlFor={`${id}-tz`}>
+          <select id={`${id}-tz`} className="input" value={form.timezone} disabled={!canEdit} onChange={(e) => setForm({ ...form, timezone: e.target.value })}>
+            {TIMEZONES.map((t) => (
+              <option key={t.value} value={t.value}>
+                {t.label}
+              </option>
+            ))}
+          </select>
+        </SettingRow>
+        <SettingRow label="每周起始日" hint="影响日期选择器和「本周」统计" htmlFor={`${id}-week`}>
+          <select id={`${id}-week`} className="input" value={form.weekStart} disabled={!canEdit} onChange={(e) => setForm({ ...form, weekStart: e.target.value === "0" ? "0" : "1" })}>
+            <option value="1">周一</option>
+            <option value="0">周日</option>
+          </select>
+        </SettingRow>
       </div>
-
-      <form
-        className="nv-sys-form"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (!form.name.trim()) return setError("请填写系统名称");
-          // 规范 5.2：提交按钮不提前禁用，没改动时点了给提示
-          if (!dirty) return toast.success("没有需要保存的修改");
-          void save({ name: form.name.trim(), timezone: form.timezone, weekStart: form.weekStart }, "已更新设置");
-        }}
-      >
-        {error ? (
-          <div role="alert" className="banner-error">
-            {error}
-          </div>
-        ) : null}
-        <div className="nv-set-grid nv-sys-grid">
-          <label className="nv-pfield" htmlFor={`${id}-name`}>
-            <span className="nv-pfield-label">
-              系统名称<em aria-hidden="true">*</em>
-            </span>
-            <input
-              id={`${id}-name`}
-              className="input"
-              value={form.name}
-              maxLength={30}
-              disabled={!canEdit}
-              onChange={(e) => setForm({ ...form, name: e.target.value })}
-            />
-            <span className="nv-pfield-hint">显示在左上角和浏览器标签页</span>
-          </label>
-          <label className="nv-pfield" htmlFor={`${id}-url`}>
-            <span className="nv-pfield-label">访问地址</span>
-            <input id={`${id}-url`} className="input" value={appUrl} readOnly disabled />
-            <span className="nv-pfield-hint">部署时配置（环境变量 APP_URL），这里只读</span>
-          </label>
-          <label className="nv-pfield" htmlFor={`${id}-tz`}>
-            <span className="nv-pfield-label">默认时区</span>
-            <select id={`${id}-tz`} className="input" value={form.timezone} disabled={!canEdit} onChange={(e) => setForm({ ...form, timezone: e.target.value })}>
-              {TIMEZONES.map((t) => (
-                <option key={t.value} value={t.value}>
-                  {t.label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="nv-pfield" htmlFor={`${id}-week`}>
-            <span className="nv-pfield-label">每周起始日</span>
-            <select
-              id={`${id}-week`}
-              className="input"
-              value={form.weekStart}
-              disabled={!canEdit}
-              onChange={(e) => setForm({ ...form, weekStart: e.target.value === "0" ? "0" : "1" })}
-            >
-              <option value="1">周一</option>
-              <option value="0">周日</option>
-            </select>
-            <span className="nv-pfield-hint">影响日期选择器和「本周」统计口径</span>
-          </label>
-        </div>
-        {canEdit ? (
-          <div>
-            <button type="submit" className="btn-primary nv-head-btn" disabled={saving} aria-busy={saving || undefined}>
-              {saving ? "保存中…" : "更新设置"}
+      {canEdit ? (
+        <div className="nv-srow-foot">
+          <button type="submit" className="btn-primary nv-head-btn" disabled={!dirty || saving} aria-busy={saving || undefined}>
+            {saving ? "保存中…" : "保存"}
+          </button>
+          {dirty ? (
+            <button type="button" className="btn-ghost nv-head-btn" disabled={saving} onClick={() => setForm((v) => ({ ...initial, logo: v.logo }))}>
+              还原
             </button>
-          </div>
-        ) : (
-          <p className="nv-pfield-hint">只有系统管理员可以修改系统设置。</p>
-        )}
-      </form>
-    </div>
+          ) : null}
+        </div>
+      ) : (
+        <p className="nv-set-hint nv-srow-foot">只有系统管理员可以修改。</p>
+      )}
+    </form>
   );
 }

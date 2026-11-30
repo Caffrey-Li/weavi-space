@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const db = vi.hoisted(() => ({
   requirement: { findUnique: vi.fn(), findMany: vi.fn() },
-  requirementArtifact: { count: vi.fn(), create: vi.fn(), findFirst: vi.fn(), findMany: vi.fn(), findUnique: vi.fn(), update: vi.fn(), delete: vi.fn() },
+  requirementArtifact: { count: vi.fn(), aggregate: vi.fn(async () => ({ _max: { version: null } })), create: vi.fn(), findFirst: vi.fn(), findMany: vi.fn(), findUnique: vi.fn(), update: vi.fn(), delete: vi.fn() },
   attachment: { create: vi.fn(), findMany: vi.fn(), findFirst: vi.fn(), deleteMany: vi.fn() },
   docPage: { findFirst: vi.fn(), findMany: vi.fn() },
   docPageLink: { findFirst: vi.fn(), create: vi.fn() },

@@ -12,10 +12,11 @@ import { useConfirm } from "@/components/ui/Confirm";
 import { useToast } from "@/components/ui/Toast";
 import { BuiltinSkillUpdates } from "./BuiltinSkillUpdates";
 import { WikiStyleToggle } from "./WikiStyleToggle";
+import { SettingRow } from "@/components/ui/SettingRow";
 
 /**
  * 设置 · 个人 · 个人能力（T30，Figma 79 · 98 / 99）：
- * - 能力库：系统内置能力（来自打包的 caffrey-prd-plus / caffrey-test-runner）和我上传的 SKILL.md，卡片展示；「使用」在弹窗里选模型执行，「查看说明」看原文；
+ * - 能力库（11-29 按使用节点分组：需求分析与 PRD / 测试 / 文档空间 / 企业 skill / 我的 skill，每组先列该节点的配置）：系统内置能力（来自打包的 caffrey-prd-plus / caffrey-test-runner）和我上传的 SKILL.md，卡片展示；「使用」在弹窗里选模型执行，「查看说明」看原文；
  * - API 令牌：MCP / 开放接口用的个人令牌，新建在弹窗里，创建后弹窗复制；列表只显示前后几位。
  */
 type Skill = { id: string; name: string; description: string; builtin: boolean; enterprise?: boolean; customized?: string; source?: string; size?: number; files?: string[]; updatedAt?: string };
@@ -27,15 +28,36 @@ type Output = { text: string; html: boolean; pageId: string | null; spaceId: str
 
 const READ: string[] = [...READ_SCOPES];
 const SCOPE_LABEL: Record<string, string> = SCOPE_NAMES;
-/** 内置能力在系统里还用在哪里 */
-const USED_IN: Record<string, string> = {
-  "builtin:req-analysis": "需求交付 · 生成 PRD 时可选",
-  "builtin:prd": "需求交付 · 生成 PRD",
-  "builtin:test-cases": "需求交付 · 测试用例",
-  "builtin:test-report": "需求交付 · 测试报告",
-  "builtin:test-plan": "提测前交给执行 Agent",
-  "builtin:prd-review": "评审别人写的 PRD",
-};
+/**
+ * 11-29 能力库按使用节点分组：每组先列和这个节点有关的配置（默认用哪项能力、模型、排版开关、本机执行），再列能力。
+ * defaults = 需求交付里这个节点默认用的能力（delivery/service.ts 的默认 skillId），面板里可以换成同组其他能力或企业 / 我的 skill。
+ */
+const SKILL_NODES: { key: string; title: string; where: string; skills: string[]; defaults?: [string, string][]; model?: boolean; local?: boolean; wiki?: boolean }[] = [
+  {
+    key: "prd",
+    title: "需求分析与 PRD",
+    where: "用在文档页「需求交付」：生成 PRD、检查 PRD、出原型",
+    skills: ["builtin:req-analysis", "builtin:prd", "builtin:prd-review", "builtin:user-stories", "builtin:prototype"],
+    defaults: [["生成 PRD", "builtin:prd"], ["检查 PRD", "builtin:prd-review"], ["出原型", "builtin:prototype"]],
+    model: true,
+  },
+  {
+    key: "test",
+    title: "测试",
+    where: "用在需求交付的测试环节：生成测试用例、提测前的测试方案、每轮测试后的测试报告",
+    skills: ["builtin:test-cases", "builtin:test-plan", "builtin:test-report"],
+    defaults: [["测试用例", "builtin:test-cases"], ["测试报告", "builtin:test-report"]],
+    model: true,
+    local: true,
+  },
+  {
+    key: "docs",
+    title: "文档空间",
+    where: "结果写进文档空间时的排版",
+    skills: ["builtin:wiki-format"],
+    wiki: true,
+  },
+];
 
 const day = (iso: string | null) => (iso ? iso.slice(0, 10) : "");
 function ago(iso: string | null) {
@@ -76,7 +98,6 @@ export function SkillsPanel({ tab }: { tab: "skills" | "tokens" }) {
     <div className="nv-set nv-ftab nv-skills">
       <header className="nv-set-title">
         <h1>个人能力</h1>
-        <p>能力 = 一份 skill 说明 + 你选的模型。内置能力来自系统打包的 caffrey-prd-plus 和 caffrey-test-runner，你也可以上传自己的 SKILL.md。需求交付和本机 Agent（MCP）用的也是这些能力。</p>
       </header>
       <RouteTabs
         label="个人能力"
@@ -144,12 +165,12 @@ function SkillsTab() {
         <b>{s.name}</b>
         <span className={`nv-tag ${s.builtin || s.enterprise ? "is-info" : "is-neutral"}`}>{s.builtin ? (s.customized ? "企业定制" : "内置") : s.enterprise ? "企业" : "我的"}</span>
       </div>
-      <p>{s.description}</p>
-      <small>
+      <p title={s.description}>{s.builtin ? skillBrief(s.description) : s.description}</p>
+      {s.builtin && !s.customized ? null : <small>
         {s.builtin
-          ? [s.source, s.customized ? (s.customized === "replace" ? "本企业已替换成企业模板" : "本企业补充了要求") : "", USED_IN[s.id] ? `用在 ${USED_IN[s.id]}` : ""].filter(Boolean).join(" · ")
+          ? s.customized ? (s.customized === "replace" ? "本企业已替换成企业模板" : "本企业补充了要求") : ""
           : [`${((s.size || 0) / 1024).toFixed(1)} KB`, s.files?.length ? `${s.files.length} 个参考文件` : "", `${day(s.updatedAt || null)} 更新`, s.enterprise ? "企业管理员配置" : "只按说明文字作答，不执行脚本"].filter(Boolean).join(" · ")}
-      </small>
+      </small>}
       <div className="nv-skill-card-ops">
         <button type="button" className="btn-primary nv-head-btn" onClick={() => setUsing(s)}>
           使用
@@ -174,39 +195,104 @@ function SkillsTab() {
     </li>
   );
 
+  const builtin = skills?.builtin || [];
+  const grouped = new Set(SKILL_NODES.flatMap((n) => n.skills));
+  const nameOf = (sid: string) => builtin.find((b) => b.id === sid)?.name || sid.replace(/^builtin:/, "");
+  const okModels = opts.filter((o) => !o.disabled).length;
+  const modelRow = (
+    <SettingRow label="模型" hint="在需求交付面板里选，默认沿用这份文档上次用的模型">
+      <span className="nv-srow-val">{okModels ? `可用 ${okModels} 个` : "还没有可用模型"}</span>
+      <Link href="/settings/models" className="btn-secondary nv-head-btn">
+        {okModels ? "管理模型" : "添加模型"}
+      </Link>
+    </SettingRow>
+  );
+  const list = (items: Skill[], empty: string) => (skills ? items.length ? <ul className="nv-skill-grid">{items.map(card)}</ul> : <p className="nv-skills-empty">{empty}</p> : <p className="nv-skills-empty">加载中…</p>);
+  const others = builtin.filter((b) => !grouped.has(b.id));
+
   return (
     <>
-      <section aria-labelledby={`${id}-b`} className="nv-skill-sec">
-        <div className="nv-skill-sec-head">
-          <h2 id={`${id}-b`}>
-            系统内置 <span className="section-count">{skills?.builtin.length ?? ""}</span>
-          </h2>
-        </div>
-        <BuiltinSkillUpdates onUpdated={() => void load()} />
-        <WikiStyleToggle />
-        {skills ? <ul className="nv-skill-grid">{skills.builtin.map(card)}</ul> : <p className="nv-skills-empty">加载中…</p>}
-      </section>
-      {skills?.enterprise?.length ? (
-        <section aria-labelledby={`${id}-e`} className="nv-skill-sec">
-          <div className="nv-skill-sec-head">
-            <h2 id={`${id}-e`}>
-              企业 skill <span className="section-count">{skills.enterprise.length}</span>
-            </h2>
-          </div>
-          <ul className="nv-skill-grid">{skills.enterprise.map(card)}</ul>
+      <BuiltinSkillUpdates onUpdated={() => void load()} />
+      {SKILL_NODES.map((n) => {
+        const items = n.skills.map((sid) => builtin.find((b) => b.id === sid)).filter((x): x is Skill => Boolean(x));
+        if (skills && !items.length) return null;
+        return (
+          <section key={n.key} aria-labelledby={`${id}-${n.key}`} className="nv-skill-node">
+            <header>
+              <div>
+                <h2 id={`${id}-${n.key}`}>
+                  {n.title} <span className="section-count">{items.length || ""}</span>
+                </h2>
+                <p>{n.where}</p>
+              </div>
+            </header>
+            <div className="nv-srows">
+              {n.defaults ? (
+                <SettingRow label="默认能力" hint="需求交付面板里可以换成同组其他能力，或企业 / 我的 skill">
+                  <dl className="nv-skill-defaults">
+                    {n.defaults.map(([step, sid]) => (
+                      <div key={step}>
+                        <dt>{step}</dt>
+                        <dd>{nameOf(sid)}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                </SettingRow>
+              ) : null}
+              {n.model ? modelRow : null}
+              {n.local ? (
+                <SettingRow label="在我的电脑执行测试" hint="选「在我的电脑执行」时，由接入的本机 Agent 领取用例并回传结果">
+                  <Link href="/settings/agents" className="btn-secondary nv-head-btn">
+                    本机 Agent
+                  </Link>
+                </SettingRow>
+              ) : null}
+              {n.wiki ? <WikiStyleToggle /> : null}
+            </div>
+            {list(items, "")}
+          </section>
+        );
+      })}
+      {others.length ? (
+        <section aria-labelledby={`${id}-o`} className="nv-skill-node">
+          <header>
+            <div>
+              <h2 id={`${id}-o`}>
+                其他内置 <span className="section-count">{others.length}</span>
+              </h2>
+              <p>在这里直接使用，或由本机 Agent 通过 MCP 调用</p>
+            </div>
+          </header>
+          {list(others, "")}
         </section>
       ) : null}
-      <section aria-labelledby={`${id}-m`} className="nv-skill-sec">
-        <div className="nv-skill-sec-head">
-          <h2 id={`${id}-m`}>
-            我的 skill <span className="section-count">{skills?.mine.length ?? ""}</span>
-          </h2>
+      {skills?.enterprise?.length ? (
+        <section aria-labelledby={`${id}-e`} className="nv-skill-node">
+          <header>
+            <div>
+              <h2 id={`${id}-e`}>
+                企业 skill <span className="section-count">{skills.enterprise.length}</span>
+              </h2>
+              <p>企业管理员在「系统 · 企业 skill」配置；需求交付生成 PRD、测试用例时可以选</p>
+            </div>
+          </header>
+          {list(skills.enterprise, "")}
+        </section>
+      ) : null}
+      <section aria-labelledby={`${id}-m`} className="nv-skill-node">
+        <header>
+          <div>
+            <h2 id={`${id}-m`}>
+              我的 skill <span className="section-count">{skills?.mine.length || ""}</span>
+            </h2>
+            <p>只对你自己可见；需求交付、本机 Agent（MCP run_skill）也能选。只按说明文字作答，不执行脚本</p>
+          </div>
           <button type="button" className="btn-secondary nv-head-btn" onClick={() => setUploading(true)}>
             <Upload size={14} aria-hidden="true" />
             上传 SKILL.md
           </button>
-        </div>
-        {skills && skills.mine.length ? <ul className="nv-skill-grid">{skills.mine.map(card)}</ul> : <p className="nv-skills-empty">还没有上传。把常用的写作模板、检查清单写成 SKILL.md 上传，就能和内置能力一样用。</p>}
+        </header>
+        {list(skills?.mine || [], "还没有上传")}
       </section>
 
       <UseSkillModal skill={using} opts={opts} spaces={spaces} onClose={() => setUsing(null)} />
@@ -304,7 +390,7 @@ function UseSkillForm({ skill, opts, spaces }: { skill: Skill; opts: Opt[]; spac
   async function execute() {
     if (busy) return;
     const [credentialId, model] = value.split("|");
-    if (!credentialId) return toast.error("请先在「模型管理」添加模型");
+    if (!credentialId) return toast.error("请先在「我的模型」添加模型");
     setBusy(true);
     setOut(null);
     const r = await fetch("/api/skills/run", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ skillId: skill.id, input, credentialId, model, spaceId: spaceId || undefined }) });
@@ -347,7 +433,7 @@ function UseSkillForm({ skill, opts, spaces }: { skill: Skill; opts: Opt[]; spac
           </select>
           {opts.length === 0 ? (
             <small>
-              到 <Link href="/settings/models" className="text-link">模型管理</Link> 添加并测试
+              到 <Link href="/settings/models" className="text-link">我的模型</Link> 添加并测试
             </small>
           ) : null}
         </label>
@@ -591,4 +677,14 @@ function TokensTab() {
       </Modal>
     </>
   );
+}
+
+/** 11-28 卡片上的能力说明：去掉 skill 包名（caffrey-prd-plus 等内部名称），只留一句用途 */
+export function skillBrief(d: string) {
+  return d
+    .replace(/[（(][^（）()]*(caffrey|wiki-output)[^（）()]*[）)]/g, "")
+    .replace(/^按\s*[\w-]+\s*的/, "按")
+    .replace(/^按\s*[\w-]+\s*/, "按规范")
+    .replace(/\s+/g, " ")
+    .trim();
 }

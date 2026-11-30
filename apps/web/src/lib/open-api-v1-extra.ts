@@ -85,7 +85,7 @@ export async function v1ReadExtra(principal: ApiTokenPrincipal, path: string[], 
     const q = (url.searchParams.get("q") || "").trim();
     if (!q) return err(400, "请给出搜索关键词 q", "invalid_request");
     const { searchDocs } = await import("@pm-collab/core/docs/search");
-    const r = await searchDocs(authorized.user, { q, spaceId: url.searchParams.get("spaceId"), limit: Number(url.searchParams.get("limit")) || 20 });
+    const r = await searchDocs(authorized.user, { q, spaceId: url.searchParams.get("spaceId"), limit: Number(url.searchParams.get("limit")) || 20, api: true });
     return ok(r.hits);
   }
   if (route === "pages" || route === "progress") {
@@ -93,13 +93,14 @@ export async function v1ReadExtra(principal: ApiTokenPrincipal, path: string[], 
     const project = await prisma.project.findFirst({ where: { id, AND: [projectWhere(access)] }, select: { id: true, name: true } });
     if (!project) return missing();
     if (route === "pages") {
+      const { apiSecretWhere } = await import("@pm-collab/core/docs/secret");
       const pages = await prisma.docPage.findMany({
-        where: { projectId: id, deletedAt: null, archivedAt: null },
-        select: { id: true, title: true, parentId: true, kind: true, sortOrder: true, publishedAt: true, updatedAt: true },
+        where: { projectId: id, deletedAt: null, archivedAt: null, ...(await apiSecretWhere(authorized.user, id)) },
+        select: { id: true, title: true, parentId: true, kind: true, sortOrder: true, publishedAt: true, updatedAt: true, secretLevel: true },
         orderBy: [{ parentId: "asc" }, { sortOrder: "asc" }],
         take: 1000,
       });
-      return ok(pages.map((p) => ({ id: p.id, title: p.title, parentId: p.parentId, kind: p.kind, published: Boolean(p.publishedAt), updatedAt: p.updatedAt.toISOString() })));
+      return ok(pages.map((p) => ({ id: p.id, title: p.title, parentId: p.parentId, kind: p.kind, secretLevel: p.secretLevel, published: Boolean(p.publishedAt), updatedAt: p.updatedAt.toISOString() })));
     }
     const [reqs, bugs, releases] = await Promise.all([
       prisma.requirement.groupBy({ by: ["status"], where: { projectId: id, archivedAt: null, AND: [requirementWhere(access)] }, _count: { _all: true } }),

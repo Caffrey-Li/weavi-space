@@ -128,14 +128,13 @@ export function BotSettings() {
       <section className="nv-set-section" aria-labelledby={`${baseId}-ch`}>
         <header>
           <h2 id={`${baseId}-ch`}>发送渠道</h2>
-          <p>通知和定时任务通过下面的渠道发给你，两个渠道可以同时开启。</p>
         </header>
         <div className="nv-bot-box">
           <div className="nv-bot-ch">
             <div className="nv-bot-ch-head">
               <div className="min-w-0 flex-1">
                 <p className="nv-bot-title">群机器人 Webhook</p>
-                <p className="nv-set-hint">在飞书或 Lark 群里添加「自定义机器人」，复制 Webhook 地址；开启了签名校验就一并填入密钥。</p>
+                <p className="nv-set-hint">在飞书群里添加「自定义机器人」，复制 Webhook 地址；开了签名校验再填密钥</p>
               </div>
               <Switch checked={view.webhookOn} label="开启群机器人" onChange={(v) => void put({ webhookOn: v }, v ? "已开启群机器人" : "已关闭群机器人")} disabled={!view.webhookMasked && !webhook} />
             </div>
@@ -164,7 +163,7 @@ export function BotSettings() {
               <button type="button" className="btn-secondary nv-head-btn" disabled={testing || (!view.webhookOn && !view.dmOn)} onClick={() => void test()}>
                 {testing ? "发送中…" : "发送测试"}
               </button>
-              <button type="button" className="btn-primary nv-head-btn" disabled={saving} onClick={() => void saveWebhook()}>
+              <button type="button" className="btn-primary nv-head-btn" disabled={saving || (!webhook.trim() && !secret.trim())} onClick={() => void saveWebhook()}>
                 {saving ? "保存中…" : "保存"}
               </button>
             </div>
@@ -174,7 +173,7 @@ export function BotSettings() {
               <div className="min-w-0 flex-1">
                 <p className="nv-bot-title">飞书私信</p>
                 <p className="nv-set-hint">
-                  {view.appReady ? "由企业的飞书应用直接私信你，需要账号用飞书登录过一次。" : "管理员还没有配置飞书应用（系统设置 › 飞书登录），暂不能私信。"}
+                  {view.appReady ? "由企业的飞书应用私信你，需要先用飞书登录过一次" : "管理员还没有在「登录管理」配置飞书应用，暂不能私信"}
                 </p>
               </div>
               {view.feishuBound ? <span className="nv-tag is-dot is-success">已绑定 {view.name}</span> : <span className="nv-tag is-dot is-neutral">未绑定飞书账号</span>}
@@ -187,7 +186,7 @@ export function BotSettings() {
       <section className="nv-set-section" aria-labelledby={`${baseId}-ev`}>
         <header>
           <h2 id={`${baseId}-ev`}>消息通知</h2>
-          <p>选择哪些变化要通知你。你自己做的改动不会通知自己。</p>
+          <p>你自己做的改动不会通知你</p>
         </header>
         <ul className="nv-bot-box nv-bot-events">
           {view.eventOptions.map((e) => {
@@ -213,7 +212,6 @@ export function BotSettings() {
         <header className="nv-bot-sec-head">
           <div>
             <h2 id={`${baseId}-sc`}>定时任务</h2>
-            <p>按设定时间把摘要或提醒发到你的渠道。</p>
           </div>
           <button type="button" className="btn-secondary nv-head-btn" onClick={() => setEdit("new")}>
             <Plus size={14} aria-hidden="true" />
@@ -221,7 +219,7 @@ export function BotSettings() {
           </button>
         </header>
         {schedules.length === 0 ? (
-          <p className="nv-itr-empty">还没有定时任务。可以建一个「每日待办摘要」，每个工作日早上发给你。</p>
+          <p className="nv-itr-empty">还没有定时任务</p>
         ) : (
           <ul className="nv-bot-box nv-bot-sched">
             {schedules.map((s) => (

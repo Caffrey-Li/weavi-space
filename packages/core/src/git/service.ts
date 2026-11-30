@@ -282,7 +282,7 @@ async function onWorkStarted(refs: Refs, what: string) {
   const { advanceRequirements } = await import("../requirements/flow");
   const { syncRequirementStatus } = await import("../requirements/tasks");
   for (const t of refs.taskIds) {
-    const n = await prisma.requirementTask.updateMany({ where: { id: t.id, status: "todo" }, data: { status: "doing" } });
+    const n = await prisma.requirementTask.updateMany({ where: { id: t.id, status: "todo" }, data: { status: "doing", startedAt: new Date() } });
     if (n.count) {
       const task = await prisma.requirementTask.findUnique({ where: { id: t.id }, select: { number: true } });
       await logReq(t.requirementId, `GitLab ${what}：任务 ${task ? taskCodeOf(task) : ""} 待办 → 进行中`);
@@ -298,6 +298,7 @@ async function onMerged(repo: Repo, refs: Refs, mr: { iid: number }) {
   const { syncRequirementStatus } = await import("../requirements/tasks");
   const touched = new Set<string>(refs.taskIds.map((t) => t.requirementId));
   for (const t of refs.taskIds) {
+    await prisma.requirementTask.updateMany({ where: { id: t.id, status: { in: ["todo", "doing"] }, startedAt: null }, data: { startedAt: new Date() } });
     const n = await prisma.requirementTask.updateMany({ where: { id: t.id, status: { in: ["todo", "doing"] } }, data: { status: "done", doneAt: new Date() } });
     if (n.count) {
       const task = await prisma.requirementTask.findUnique({ where: { id: t.id }, select: { number: true } });

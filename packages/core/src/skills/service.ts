@@ -1,4 +1,5 @@
 import type { SessionUser } from "../auth";
+import { SKILL_CATEGORIES, categoryOfBuiltin, cleanCategory } from "../shared/skill-categories";
 import { prisma } from "@pm-collab/db/prisma";
 import { Prisma } from "@prisma/client";
 import { result } from "../nova/result";
@@ -106,7 +107,7 @@ export async function listSkills(session: SessionUser) {
       const c = custom.get(key);
       return { id: `builtin:${key}`, name, description, builtin: true, source: `${skill} v${versions[skill] || ""}`, ...(c ? { customized: c.overrideMode === "append" ? "append" : "replace" } : {}) };
     }),
-    enterprise: entSkills.filter((s) => !s.overrides).map((s) => ({ id: s.id, name: s.name, description: s.description, builtin: false, enterprise: true, size: s.content.length, files: filesOf(s), updatedAt: s.updatedAt.toISOString() })),
+    enterprise: entSkills.filter((s) => !s.overrides).map((s) => ({ id: s.id, name: s.name, description: s.description, builtin: false, enterprise: true, category: cleanCategory(s.category), size: s.content.length, files: filesOf(s), updatedAt: s.updatedAt.toISOString() })),
     mine: mine.map((s) => ({ id: s.id, name: s.name, description: s.description, builtin: false, size: s.content.length, files: filesOf(s), updatedAt: s.updatedAt.toISOString() })),
   });
 }
@@ -200,12 +201,13 @@ export async function enterpriseSkillAdmin(session: SessionUser, scopeRaw: strin
   return result({
     scopes: list,
     scope,
-    builtin: BUILTIN_SKILLS.map(({ key, name, description }) => ({ key, name, description })),
-    skills: rows.map((r) => ({ id: r.id, name: r.name, description: r.description, content: r.content, files: fileList(r.files), overrides: r.overrides, overrideMode: r.overrideMode, updatedAt: r.updatedAt.toISOString(), editor: who.get(r.userId) || "—" })),
+    builtin: BUILTIN_SKILLS.map(({ key, name, description }) => ({ key, name, description, category: categoryOfBuiltin(key) })),
+    categories: SKILL_CATEGORIES.map(({ key, title, where }) => ({ key, title, where })),
+    skills: rows.map((r) => ({ id: r.id, name: r.name, description: r.description, content: r.content, files: fileList(r.files), overrides: r.overrides, overrideMode: r.overrideMode, category: r.overrides ? categoryOfBuiltin(r.overrides) : cleanCategory(r.category), updatedAt: r.updatedAt.toISOString(), editor: who.get(r.userId) || "—" })),
   });
 }
 
-/** 新建或修改企业 skill：{ scope, id?, content, name?, description?, files?, overrides?, overrideMode? } */
+/** 新建或修改企业 skill：{ scope, id?, content, name?, description?, files?, overrides?, overrideMode?, category? } */
 export async function saveEnterpriseSkill(session: SessionUser, body: Record<string, unknown>) {
   const list = await managedScopes(session);
   const scope = String(body.scope ?? "");
@@ -229,7 +231,8 @@ export async function saveEnterpriseSkill(session: SessionUser, body: Record<str
     if (dup) return result({ error: "这个内置能力已经定制过了，请直接修改那一条" }, { status: 409 });
   }
   if (!existing && (await prisma.userSkill.count({ where: { scope: "enterprise", enterpriseId: scope } })) >= 50) return result({ error: "企业 skill 最多 50 个" }, { status: 400 });
-  const data = { name, description, content, files: files.files.length ? files.files : Prisma.DbNull, overrides, overrideMode, userId: session.id };
+  const category = overrides ? "" : cleanCategory(body.category);
+  const data = { name, description, content, files: files.files.length ? files.files : Prisma.DbNull, overrides, overrideMode, category, userId: session.id };
   const row = existing ? await prisma.userSkill.update({ where: { id: existing.id }, data }) : await prisma.userSkill.create({ data: { ...data, scope: "enterprise", enterpriseId: scope } });
   await prisma.activityLog.create({ data: { entityType: "enterprise_skill", entityId: row.id, action: existing ? "updated" : "created", actorId: session.id, message: `${existing ? "修改" : "新增"}企业 skill「${name}」${overrides ? `（${overrideMode === "replace" ? "替换" : "补充"}内置能力）` : ""}` } });
   return result({ id: row.id });

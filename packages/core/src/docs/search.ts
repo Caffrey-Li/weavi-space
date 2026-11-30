@@ -39,7 +39,7 @@ export function scoreOf(title: string, text: string, terms: string[]) {
   return terms.reduce((s, w) => s + (t.includes(w.toLowerCase()) ? 10 : 0) + Math.min(10, count(b, w.toLowerCase())), 0);
 }
 
-export async function searchDocs(user: { id: string; globalRole: string }, opts: { q: string; spaceId?: string | null; limit?: number }) {
+export async function searchDocs(user: { id: string; globalRole: string }, opts: { q: string; spaceId?: string | null; limit?: number; /** 11-29 通过令牌（开放接口 / MCP）：再按企业数据开放的最高密级收紧 */ api?: boolean }) {
   const terms = searchTerms(opts.q || "");
   if (!terms.length) return { terms, hits: [] as DocHit[] };
   const access = await getAccess(user);
@@ -55,12 +55,17 @@ export async function searchDocs(user: { id: string; globalRole: string }, opts:
     return Prisma.sql`(p.title ILIKE ${like} OR ${text} ILIKE ${like})`;
   });
   const scope = ids === null ? Prisma.sql`TRUE` : Prisma.sql`p."projectId" IN (${Prisma.join(ids)})`;
-  const rows = await prisma.$queryRaw<{ id: string; projectId: string; title: string; kind: string; body: string; updatedAt: Date }[]>`
-    SELECT p.id, p."projectId", p.title, p.kind, p.body, p."updatedAt"
+  const rows0 = await prisma.$queryRaw<{ id: string; projectId: string; title: string; kind: string; body: string; updatedAt: Date; secretLevel: number; creatorId: string }[]>`
+    SELECT p.id, p."projectId", p.title, p.kind, p.body, p."updatedAt", p."secretLevel", p."creatorId"
     FROM doc_pages p
     WHERE p."deletedAt" IS NULL AND p."archivedAt" IS NULL AND p.version > 0 AND ${scope} AND ${Prisma.join(conds, " AND ")}
     ORDER BY p."updatedAt" DESC
     LIMIT 300`;
+  // 11-29 密级
+  const { canSeeSecret, apiCanSeeSecret, apiMaxSecretLevel } = await import("./secret");
+  const max = opts.api ? await apiMaxSecretLevel(user.id) : 4;
+  const seen = await Promise.all(rows0.map((r) => (opts.api ? apiCanSeeSecret(user, r, max) : canSeeSecret(user, r))));
+  const rows = rows0.filter((_, i) => seen[i]);
   const spaces = await prisma.project.findMany({ where: { id: { in: Array.from(new Set(rows.map((r) => r.projectId))) } }, select: { id: true, name: true } });
   const name = new Map(spaces.map((s) => [s.id, s.name]));
   const hits = rows
@@ -125,6 +130,7 @@ export async function relatedDocs(user: { id: string; globalRole: string }, ques
     SELECT p.id, p."projectId", p.title, p.body
     FROM doc_pages p
     WHERE p."deletedAt" IS NULL AND p."archivedAt" IS NULL AND p.version > 0 AND p.kind = 'doc' AND ${scope} AND (${Prisma.join(any, " OR ")})
+      AND (p."secretLevel" <= 2 OR p."creatorId" = ${user.id})
     ORDER BY p."updatedAt" DESC
     LIMIT 200`;
   const need = Math.max(1, Math.ceil(grams.length * 0.3));

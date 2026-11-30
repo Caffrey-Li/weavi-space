@@ -39,6 +39,8 @@ import { useConfirm } from "@/components/ui/Confirm";
 import { PRIORITY_LABELS, PRIORITY_OPTIONS, REQUIREMENT_ASSIGNEE_SLOTS, jobRoleLabel } from "@/lib/constants";
 import { buildProductTree, type ProductTreeNode } from "@/lib/products";
 import { RequirementActions } from "./RequirementActions";
+import { RequirementSections } from "./RequirementSections";
+import { RequirementMeetings, RequirementMeetingsDraft, type MeetingsDraftHandle } from "./RequirementMeetings";
 import { REQUIREMENT_CREATED_EVENT } from "./NewRequirementButton";
 
 type MetaProject = { id: string; name: string; key: string; iconUrl?: string | null; productId?: string | null };
@@ -201,8 +203,11 @@ export function RequirementWorkspace({
   currentUserId = "",
   isAdmin = false,
   flowSlot,
+  sectionsSlot,
   docsSlot,
 }: {
+  /** 11-29 原始需求下面的四类资料（需求文档 / 原型文件 / 测试用例 / 设计文件） */
+  sectionsSlot?: React.ReactNode;
   /** 需求进度条（T26），显示在编号上方 */
   flowSlot?: React.ReactNode;
   /** 需求文档区块（T26），显示在子需求上方 */
@@ -248,6 +253,22 @@ export function RequirementWorkspace({
   const descDirty = useRef(false);
   const revision = useRef(initial.revision);
   const [editorKey, setEditorKey] = useState(0);
+  /** 11-29 新建需求：会议纪要 / 录音 / 飞书妙记的草稿，创建时一起保存 */
+  const meetRef = useRef<MeetingsDraftHandle>(null);
+  const fillFromMeeting = useCallback((r: { title: string; original: string; from: string }) => {
+    const esc = (t: string) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    const paras = r.original
+      .split(/\n+/)
+      .map((l) => l.trim())
+      .filter(Boolean)
+      .map((l) => `<p>${esc(l)}</p>`)
+      .join("");
+    const cur = (desc.current?.getHtml() ?? "").trim();
+    const html = cur && cur !== "<p></p>" ? `${cur}<p><strong>来自「${esc(r.from)}」</strong></p>${paras}` : paras;
+    descDirty.current = true;
+    setV((prev) => ({ ...prev, descriptionHtml: html, title: prev.title.trim() ? prev.title : r.title || prev.title }));
+    setEditorKey((k) => k + 1);
+  }, []);
 
   // 详情页保存后服务端数据刷新：同步过来（正在编辑的标题保留）
   useEffect(() => {
@@ -434,7 +455,7 @@ export function RequirementWorkspace({
     void save({ tags }, { tags });
   }
 
-  async function create() {
+  async function create(next: "detail" | "doc" = "detail") {
     if (busy) return;
     let title = v.title.trim();
     setBusy(true);
@@ -453,6 +474,11 @@ export function RequirementWorkspace({
     if (!v.projectId) {
       setBusy(false);
       setError("请选择所属项目");
+      return;
+    }
+    if (meetRef.current?.parsing()) {
+      setBusy(false);
+      setError("会议纪要还在转写 / 解析，稍等几秒再创建");
       return;
     }
     setError("");
@@ -485,6 +511,7 @@ export function RequirementWorkspace({
       return;
     }
     const id = (data as { id?: string }).id;
+    if (id) await meetRef.current?.commit(id);
     try {
       window.localStorage.removeItem(DRAFT_KEY);
     } catch {
@@ -496,6 +523,18 @@ export function RequirementWorkspace({
       message: `已创建「${title.length > 24 ? `${title.slice(0, 24)}…` : title}」`,
       action: id ? { label: "查看", onClick: () => router.push(`/requirements/${id}`) } : undefined,
     });
+    // 11-29「创建并转为需求文档」：建好后直接转化为需求文档并打开
+    if (next === "doc" && id) {
+      const r2 = await fetch(`/api/requirements/${id}/flow`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "convert" }) }).catch(() => null);
+      const d2 = r2 ? ((await r2.json().catch(() => ({}))) as { href?: string; error?: string }) : {};
+      if (r2?.ok && d2.href) {
+        router.push(d2.href);
+        return;
+      }
+      toast.error(`需求已创建，但没能转为需求文档：${d2.error || "网络异常"}`);
+      router.push(`/requirements/${id}`);
+      return;
+    }
     if (keepCreating) {
       // 继续新建：保留项目、负责人、产品结构等，清空标题和描述
       setV((prev) => ({ ...prev, title: "", descriptionHtml: "", parent: prev.parent }));
@@ -659,12 +698,12 @@ export function RequirementWorkspace({
   );
 
   return (
-    <div className="rq">
+    <div className="rq" data-mode={mode}>
       <div className="rq-main">
         <div className="rq-inner">
-          {flowSlot}
           <div className="rq-code">
             {isCreate ? `新需求 · ${project?.name || projectLabel || "未选项目"}` : initial.code}
+            {flowSlot}
             {isCreate ? (
               <TemplateMenu
                 kind="requirement"
@@ -741,6 +780,7 @@ export function RequirementWorkspace({
             {dateCtl("plannedEndAt")}
           </div>
 
+          <div className="rq-sec-label">原始需求</div>
           <div
             className="rq-desc"
             onBlur={(e) => {
@@ -828,6 +868,8 @@ export function RequirementWorkspace({
             ) : null}
           </div>
 
+          {isCreate ? <RequirementMeetingsDraft ref={meetRef} onFill={fillFromMeeting} /> : initial.id ? <RequirementMeetings requirementId={initial.id} canEdit={canEdit} /> : null}
+          {isCreate ? <RequirementSections preview /> : sectionsSlot}
           {docsSlot}
           {!isCreate ? (
             <section className="rq-sub" aria-labelledby="rq-sub-title">
@@ -1251,8 +1293,11 @@ export function RequirementWorkspace({
           <Link href={returnHref} className="btn-secondary nv-head-btn">
             取消
           </Link>
-          <button type="button" className="btn-primary nv-head-btn" disabled={busy} aria-busy={busy || undefined} onClick={() => void create()}>
-            {busy ? "创建中…" : "创建需求"}
+          <button type="button" className="btn-secondary nv-head-btn" disabled={busy} aria-busy={busy || undefined} onClick={() => void create()}>
+            {busy ? "创建中…" : "仅创建"}
+          </button>
+          <button type="button" className="btn-primary nv-head-btn" disabled={busy || !v.projectId} title={v.projectId ? "创建后转化为需求文档，接着在需求交付里生成 PRD、原型和测试用例" : "先选择项目"} onClick={() => void create("doc")}>
+            创建并写需求文档
           </button>
         </RequirementCreateHeaderSlot>
       ) : null}

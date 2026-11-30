@@ -5,7 +5,16 @@ import Link from "next/link";
 import { useConfirm } from "@/components/ui/Confirm";
 import { useToast } from "@/components/ui/Toast";
 
-type Info = { scopes: { id: string; name: string }[]; scope: string; configured: boolean; last: { at: string; message: string | null } | null };
+type Opts = { createUsers: boolean; moveUsers: boolean; deactivate: boolean };
+type Settings = { options: Opts; auto: "off" | "daily"; hour: number };
+type Info = {
+  scopes: { id: string; name: string }[];
+  scope: string;
+  configured: boolean;
+  app: { appId: string; secretMasked: string; loginEnabled: boolean };
+  settings: Settings;
+  last: { at: string; message: string | null } | null;
+};
 type Plan = {
   deptCreate: { externalId: string; name: string }[];
   deptRename: { orgId: string; from: string; to: string }[];
@@ -31,7 +40,10 @@ export function OrgSyncPanel() {
   const id = useId();
   const [info, setInfo] = useState<Info | null>(null);
   const [error, setError] = useState("");
-  const [options, setOptions] = useState({ createUsers: false, moveUsers: false, deactivate: false });
+  const [options, setOptions] = useState<Opts>({ createUsers: false, moveUsers: false, deactivate: false });
+  const [app, setApp] = useState({ appId: "", appSecret: "" });
+  const [auto, setAuto] = useState<{ auto: "off" | "daily"; hour: number }>({ auto: "off", hour: 2 });
+  const [saving, setSaving] = useState<"" | "save" | "test">("");
   const [preview, setPreview] = useState<Preview | null>(null);
   const [busy, setBusy] = useState<"" | "preview" | "apply">("");
 
@@ -40,6 +52,9 @@ export function OrgSyncPanel() {
     const d = await r.json().catch(() => ({}));
     if (!r.ok) return setError(d.error || "读取失败");
     setInfo(d);
+    setOptions(d.settings.options);
+    setAuto({ auto: d.settings.auto, hour: d.settings.hour });
+    setApp({ appId: d.app.appId, appSecret: "" });
     setPreview(null);
   }, []);
   useEffect(() => {
@@ -60,6 +75,34 @@ export function OrgSyncPanel() {
       toast.success(d.message || "已同步");
       void load(info.scope);
     } else setPreview(d as Preview);
+  }
+
+  const dirty =
+    app.appId !== info.app.appId ||
+    Boolean(app.appSecret) ||
+    auto.auto !== info.settings.auto ||
+    auto.hour !== info.settings.hour ||
+    JSON.stringify(options) !== JSON.stringify(info.settings.options);
+
+  async function save() {
+    if (!info) return;
+    setSaving("save");
+    const r = await fetch("/api/system/org-sync", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ scope: info.scope, appId: app.appId, appSecret: app.appSecret, options, ...auto }) });
+    const d = await r.json().catch(() => ({}));
+    setSaving("");
+    if (!r.ok) return toast.error(d.error || "保存失败");
+    toast.success("已保存同步配置");
+    void load(info.scope);
+  }
+
+  async function test() {
+    if (!info) return;
+    setSaving("test");
+    const r = await fetch("/api/system/org-sync", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ scope: info.scope, action: "test" }) });
+    const d = await r.json().catch(() => ({}));
+    setSaving("");
+    if (!r.ok) return toast.error(d.error || "连接失败");
+    toast.success(d.message || "连接正常");
   }
 
   const p = preview?.plan;
@@ -87,6 +130,41 @@ export function OrgSyncPanel() {
           </select>
         </label>
       ) : null}
+      <section className="nv-itr-card nv-ai-card" aria-labelledby={`${id}-app`}>
+        <div className="nv-itr-head">
+          <div className="min-w-0 flex-1">
+            <p className="nv-itr-title" id={`${id}-app`}>
+              飞书应用
+            </p>
+            <p className="nv-itr-sub">飞书开放平台的企业自建应用，需开通通讯录只读权限（部门、成员、邮箱、手机号），通讯录权限范围选全部成员。</p>
+          </div>
+          <span className={`nv-tag is-dot ${info.configured ? "is-success" : "is-neutral"}`}>{info.configured ? "已配置" : "未配置"}</span>
+        </div>
+        <div className="nv-set-form nv-ai-form">
+          <div className="nv-set-grid">
+          <label className="nv-set-field">
+            <span>App ID</span>
+            <input className="input" value={app.appId} placeholder="cli_xxxxxxxx" autoComplete="off" onChange={(e) => setApp({ ...app, appId: e.target.value.trim() })} />
+          </label>
+          <label className="nv-set-field">
+            <span>App Secret</span>
+            <input className="input" type="password" value={app.appSecret} placeholder={info.app.secretMasked ? `已保存 ${info.app.secretMasked}，留空不改` : "填写 App Secret"} autoComplete="new-password" onChange={(e) => setApp({ ...app, appSecret: e.target.value })} />
+          </label>
+          </div>
+          <small className="nv-set-hint">
+            和{" "}
+            <Link className="text-link" href="/system/login">
+              登录管理
+            </Link>{" "}
+            里的飞书应用是同一份，在这里改不会打开或关闭飞书登录（飞书登录现在{info.app.loginEnabled ? "已开启" : "未开启"}）。
+          </small>
+          <div className="nv-bot-ops">
+            <button type="button" className="btn-secondary nv-head-btn" disabled={Boolean(saving) || !info.configured || dirty} onClick={() => void test()} title={dirty ? "先保存" : undefined}>
+              {saving === "test" ? "正在连接…" : "测试连接"}
+            </button>
+          </div>
+        </div>
+      </section>
       <section className="nv-itr-card nv-ai-card" aria-labelledby={`${id}-t`}>
         <div className="nv-itr-head">
           <div className="min-w-0 flex-1">
@@ -95,43 +173,52 @@ export function OrgSyncPanel() {
             </p>
             <p className="nv-itr-sub">{info.last ? `上次同步 ${fmt(info.last.at)} · ${info.last.message || ""}` : "还没有同步过"}</p>
           </div>
-          <span className={`nv-tag is-dot ${info.configured ? "is-success" : "is-neutral"}`}>{info.configured ? "飞书应用已配置" : "未配置飞书应用"}</span>
         </div>
-        {!info.configured ? (
-          <p className="nv-set-hint">
-            先在{" "}
-            <Link className="text-link" href="/system/login">
-              登录管理
-            </Link>{" "}
-            里为本企业填写飞书企业自建应用的 App ID 和 App Secret，并在飞书开发者后台开通通讯录只读权限（部门、成员、邮箱、手机号），通讯录权限范围选全部成员。
-          </p>
-        ) : (
-          <div className="nv-set-form nv-ai-form">
-            <div className="nv-agents-perms">
-              <label>
-                <input type="checkbox" checked={options.createUsers} onChange={(e) => { setOptions({ ...options, createUsers: e.target.checked }); setPreview(null); }} />
-                本企业没有的成员，新建账号（没有密码，用飞书登录；角色「成员」）
-              </label>
-              <label>
-                <input type="checkbox" checked={options.moveUsers} onChange={(e) => { setOptions({ ...options, moveUsers: e.target.checked }); setPreview(null); }} />
-                按飞书部门调整成员的所属部门
-              </label>
-              <label>
-                <input type="checkbox" checked={options.deactivate} onChange={(e) => { setOptions({ ...options, deactivate: e.target.checked }); setPreview(null); }} />
-                飞书里已离职 / 冻结的成员，停用账号
-              </label>
-            </div>
-            <small className="nv-set-hint">部门总是会同步（新建、改名，不删除）；已有账号按企业邮箱匹配并绑定飞书登录。系统管理员、企业超管和你自己的账号不会被调整或停用。</small>
-            <div className="nv-bot-ops">
-              <button type="button" className="btn-secondary nv-head-btn" disabled={Boolean(busy)} onClick={() => void run(false)}>
-                {busy === "preview" ? "正在读取飞书通讯录…" : "预览"}
-              </button>
-              <button type="button" className="btn-primary nv-head-btn" disabled={Boolean(busy) || !preview} onClick={() => void run(true)} title={preview ? undefined : "先预览"}>
-                {busy === "apply" ? "同步中…" : "同步"}
-              </button>
-            </div>
+        <div className="nv-set-form nv-ai-form">
+          <div className="nv-agents-perms">
+            <label>
+              <input type="checkbox" checked={options.createUsers} onChange={(e) => { setOptions({ ...options, createUsers: e.target.checked }); setPreview(null); }} />
+              本企业没有的成员，新建账号（没有密码，用飞书登录；角色「成员」）
+            </label>
+            <label>
+              <input type="checkbox" checked={options.moveUsers} onChange={(e) => { setOptions({ ...options, moveUsers: e.target.checked }); setPreview(null); }} />
+              按飞书部门调整成员的所属部门
+            </label>
+            <label>
+              <input type="checkbox" checked={options.deactivate} onChange={(e) => { setOptions({ ...options, deactivate: e.target.checked }); setPreview(null); }} />
+              飞书里已离职 / 冻结的成员，停用账号
+            </label>
           </div>
-        )}
+          <small className="nv-set-hint">部门总是会同步（新建、改名，不删除）；已有账号按企业邮箱匹配并绑定飞书登录。系统管理员、企业超管和你自己的账号不会被调整或停用。</small>
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            <span>自动同步</span>
+            <select className="input w-auto" value={auto.auto} onChange={(e) => setAuto({ ...auto, auto: e.target.value as "off" | "daily" })} aria-label="自动同步">
+              <option value="off">关闭（只手动同步）</option>
+              <option value="daily">每天</option>
+            </select>
+            {auto.auto === "daily" ? (
+              <select className="input w-auto" value={auto.hour} onChange={(e) => setAuto({ ...auto, hour: Number(e.target.value) })} aria-label="每天几点">
+                {Array.from({ length: 24 }, (_, h) => (
+                  <option key={h} value={h}>
+                    {String(h).padStart(2, "0")}:00
+                  </option>
+                ))}
+              </select>
+            ) : null}
+          </div>
+          {auto.auto === "daily" ? <small className="nv-set-hint">自动同步按上面勾选的选项直接执行，不经过预览；结果记在「上次同步」里。</small> : null}
+          <div className="nv-bot-ops">
+            <button type="button" className="btn-primary nv-head-btn" disabled={Boolean(saving) || !dirty} onClick={() => void save()}>
+              {saving === "save" ? "保存中…" : "保存配置"}
+            </button>
+            <button type="button" className="btn-secondary nv-head-btn" disabled={Boolean(busy) || !info.configured} onClick={() => void run(false)} title={info.configured ? undefined : "先填写飞书应用"}>
+              {busy === "preview" ? "正在读取飞书通讯录…" : "预览"}
+            </button>
+            <button type="button" className="btn-secondary nv-head-btn" disabled={Boolean(busy) || !preview} onClick={() => void run(true)} title={preview ? undefined : "先预览"}>
+              {busy === "apply" ? "同步中…" : "立即同步"}
+            </button>
+          </div>
+        </div>
       </section>
       {preview && p ? (
         <section className="nv-itr-card nv-ai-card" aria-label="预览结果">
@@ -139,7 +226,7 @@ export function OrgSyncPanel() {
             <div className="min-w-0 flex-1">
               <p className="nv-itr-title">预览</p>
               <p className="nv-itr-sub">
-                飞书有 {preview.summary.depts} 个部门、{preview.summary.users} 位成员。点「同步」按下面执行。
+                飞书有 {preview.summary.depts} 个部门、{preview.summary.users} 位成员。点「立即同步」按下面执行。
               </p>
             </div>
           </div>

@@ -55,6 +55,12 @@ export async function canReadAttachment(user: SessionUser, att: { ownerType: str
       const d = await prisma.docPage.findUnique({ where: { id }, select: { projectId: true } });
       return d ? canSeeProject(user, d.projectId) : false;
     }
+    case "meeting": {
+      // 需求的会议纪要（录音、纪要文档）：跟随所属需求
+      const m = await prisma.meetingNote.findUnique({ where: { id }, select: { createdById: true, requirementId: true } });
+      if (!m) return false;
+      return m.createdById === user.id || (m.requirementId ? requirementVisible(user, m.requirementId) : false);
+    }
     default:
       return false;
   }

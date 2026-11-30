@@ -15,6 +15,7 @@ vi.mock("@pm-collab/db/prisma", () => ({ prisma: db }));
 vi.mock("@pm-collab/core/access", () => ({ requirementVisible: vi.fn(async () => perm.visible), canSeeProject: vi.fn(async () => perm.visible), getAccess: vi.fn(async () => ({})), requirementWhere: vi.fn(() => ({})) }));
 vi.mock("@pm-collab/core/permissions", () => ({ can: vi.fn(async () => perm.edit) }));
 vi.mock("@pm-collab/core/requirements/flow", () => ({ advanceRequirements: advance }));
+vi.mock("@pm-collab/core/flow/service", () => ({ flowForProject: vi.fn(async () => ({ modeOptions: { scrum: { weeks: 2, boardCurrentOnly: true, carryOver: "next" } } })) }));
 
 import { DEFAULT_ENTERPRISE_FLOW, gateStageFor, crossesReviewGate, parseGates, resolveFlow } from "@pm-collab/core/shared/flow-config-shared";
 import { findCodes, reqCodeOf, taskCodeOf } from "@pm-collab/core/shared/codes";

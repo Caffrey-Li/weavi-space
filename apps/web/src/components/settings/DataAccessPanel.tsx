@@ -1,5 +1,7 @@
 "use client";
 
+import { SettingGroup, SettingRow } from "@/components/ui/SettingRow";
+import { DOC_SECRET_LEVELS } from "@pm-collab/core/shared/constants";
 import { useCallback, useEffect, useId, useState } from "react";
 import { useConfirm } from "@/components/ui/Confirm";
 import { useToast } from "@/components/ui/Toast";
@@ -8,7 +10,7 @@ import { Pagination } from "@/components/ui/Pagination";
 type View = {
   scopes: { id: string; name: string }[];
   scope: string;
-  policy: { allowTokens: boolean; scopes: string[] };
+  policy: { allowTokens: boolean; scopes: string[]; maxSecretLevel?: number };
   allScopes: { read: string[]; write: string[]; labels: Record<string, string> };
   members: { id: string; name: string }[];
   tokens: { id: string; name: string; userName: string; scopes: string[]; effective: string[]; createdAt: string; expiresAt: string | null; lastUsedAt: string | null; masked: string; agent: boolean }[];
@@ -39,6 +41,7 @@ export function DataAccessPanel() {
   const [error, setError] = useState("");
   const [allow, setAllow] = useState(true);
   const [chosen, setChosen] = useState<string[]>([]);
+  const [secret, setSecret] = useState(2);
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async (q: { scope?: string; userId?: string; page?: number } = {}) => {
@@ -53,6 +56,7 @@ export function DataAccessPanel() {
     setView(d as View);
     setAllow(d.policy.allowTokens);
     setChosen(d.policy.scopes);
+    setSecret(d.policy.maxSecretLevel ?? 2);
   }, []);
   useEffect(() => {
     void load();
@@ -65,7 +69,7 @@ export function DataAccessPanel() {
   async function save() {
     if (!view) return;
     setBusy(true);
-    const r = await fetch("/api/system/data-access", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ scope: view.scope, allowTokens: allow, scopes: chosen }) });
+    const r = await fetch("/api/system/data-access", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ scope: view.scope, allowTokens: allow, scopes: chosen, maxSecretLevel: secret }) });
     const d = await r.json().catch(() => ({}));
     setBusy(false);
     if (!r.ok) return toast.error(d.error || "保存失败");
@@ -84,7 +88,7 @@ export function DataAccessPanel() {
   }
 
   const toggle = (s: string, on: boolean) => setChosen((c) => (on ? Array.from(new Set([...c, s])) : c.filter((x) => x !== s)));
-  const dirty = allow !== view.policy.allowTokens || chosen.length !== view.policy.scopes.length || chosen.some((s) => !view.policy.scopes.includes(s));
+  const dirty = allow !== view.policy.allowTokens || secret !== (view.policy.maxSecretLevel ?? 2) || chosen.length !== view.policy.scopes.length || chosen.some((s) => !view.policy.scopes.includes(s));
 
   return (
     <>
@@ -101,43 +105,49 @@ export function DataAccessPanel() {
         </label>
       ) : null}
 
-      <section className="nv-itr-card nv-ai-card" aria-labelledby={`${id}-p`}>
-        <div className="nv-itr-head">
-          <div className="min-w-0 flex-1">
-            <p className="nv-itr-title" id={`${id}-p`}>
-              取数策略
-            </p>
-            <p className="nv-itr-sub">{view.policy.allowTokens ? `允许成员使用 API 令牌 · 最多 ${view.policy.scopes.length} 项范围` : "已关闭：成员不能新建令牌，已有令牌暂停使用"}</p>
-          </div>
-          <span className={`nv-tag is-dot ${view.policy.allowTokens ? "is-success" : "is-neutral"}`}>{view.policy.allowTokens ? "已开放" : "已关闭"}</span>
+      <div>
+        <SettingGroup title="取数策略" action={<span className={`nv-tag is-dot ${view.policy.allowTokens ? "is-success" : "is-neutral"}`}>{view.policy.allowTokens ? "已开放" : "已关闭"}</span>}>
+          <SettingRow label="允许成员使用个人 API 令牌" hint="MCP / 开放接口；关闭后已有令牌和本机 Agent 立即无法取数">
+            <label className="nv-switch">
+              <input type="checkbox" checked={allow} aria-label="允许成员使用个人 API 令牌" onChange={(e) => setAllow(e.target.checked)} />
+              <span aria-hidden="true" />
+            </label>
+          </SettingRow>
+          <SettingRow label="令牌最多能拿的范围" hint="没勾的范围，已有令牌里也立即失效" stack>
+            <fieldset className="nv-da-fieldset" disabled={!allow}>
+              <div className="nv-agents-perms">
+                {[...view.allScopes.read, ...view.allScopes.write].map((s) => (
+                  <label key={s}>
+                    <input type="checkbox" checked={chosen.includes(s)} onChange={(e) => toggle(s, e.target.checked)} />
+                    {labels[s] || s}
+                    {view.allScopes.write.includes(s) ? "（写）" : ""}
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+          </SettingRow>
+          {/* 文档密级：令牌（MCP / 开放接口 / 本机 Agent）最多能读到哪一级 */}
+          <SettingRow label="文档最高密级" hint="令牌读文档（目录、正文、搜索）最多到这一级；还要本人本来就看得到，自己创建的文档不受限" stack>
+            <fieldset className="nv-da-fieldset" disabled={!allow || !chosen.includes("docs.read")}>
+              <div className="nv-agents-perms" role="radiogroup" aria-label="文档最高密级">
+                {DOC_SECRET_LEVELS.map((x) => (
+                  <label key={x.level}>
+                    <input type="radio" name={`${id}-secret`} checked={secret === x.level} onChange={() => setSecret(x.level)} />
+                    {x.code} {x.label}
+                    {x.level === 1 ? "（只开放个人级）" : x.level === 2 ? "（默认）" : x.level === 3 ? "（含保密）" : "（含绝密）"}
+                  </label>
+                ))}
+              </div>
+              {secret >= 3 ? <small className="nv-set-hint is-warn">保密 / 绝密文档的内容会通过 MCP 交给外部 AI 工具，请确认符合保密要求。</small> : null}
+            </fieldset>
+          </SettingRow>
+        </SettingGroup>
+        <div className="nv-srow-foot">
+          <button type="button" className="btn-primary nv-head-btn" disabled={busy || !dirty} onClick={() => void save()}>
+            {busy ? "保存中…" : "保存"}
+          </button>
         </div>
-        <div className="nv-set-form nv-ai-form">
-          <label className="nv-set-field" htmlFor={`${id}-allow`}>
-            <span className="nv-da-check">
-              <input id={`${id}-allow`} type="checkbox" checked={allow} onChange={(e) => setAllow(e.target.checked)} /> 允许成员使用个人 API 令牌（MCP / 开放接口）
-            </span>
-            <small>关闭后成员不能新建令牌，已有令牌和本机 Agent 立即无法取数；重新打开后恢复。</small>
-          </label>
-          <fieldset className="nv-set-field nv-da-fieldset" disabled={!allow}>
-            <legend>令牌最多能拿的范围</legend>
-            <div className="nv-agents-perms">
-              {[...view.allScopes.read, ...view.allScopes.write].map((s) => (
-                <label key={s}>
-                  <input type="checkbox" checked={chosen.includes(s)} onChange={(e) => toggle(s, e.target.checked)} />
-                  {labels[s] || s}
-                  {view.allScopes.write.includes(s) ? "（写）" : ""}
-                </label>
-              ))}
-            </div>
-            <small>每个人能拿到的数据仍不超过本人在系统里能看到的；这里再加一层上限。没勾的范围，已有令牌里也会立即失效。</small>
-          </fieldset>
-          <div className="nv-bot-ops">
-            <button type="button" className="btn-primary nv-head-btn" disabled={busy || !dirty} onClick={() => void save()}>
-              {busy ? "保存中…" : "保存"}
-            </button>
-          </div>
-        </div>
-      </section>
+      </div>
 
       <section className="nv-itr-card nv-ai-card" aria-labelledby={`${id}-t`}>
         <div className="nv-itr-head">
@@ -145,7 +155,7 @@ export function DataAccessPanel() {
             <p className="nv-itr-title" id={`${id}-t`}>
               成员令牌 <span className="section-count">{view.tokens.length}</span>
             </p>
-            <p className="nv-itr-sub">有效期内、没有吊销的令牌。范围里划掉的是被本企业策略收回的部分。</p>
+            <p className="nv-itr-sub">划掉的范围已被企业策略收回</p>
           </div>
         </div>
         {view.tokens.length ? (
@@ -192,7 +202,7 @@ export function DataAccessPanel() {
               调用记录 <span className="section-count">{view.logTotal}</span>
             </p>
             <p className="nv-itr-sub">
-              近 7 天：{view.week.length ? view.week.slice(0, 5).map((w) => `${w.name} ${w.count} 次`).join("，") : "没有调用"}。记录保留 90 天，只记调用了什么和结果，不记内容。
+              近 7 天：{view.week.length ? view.week.slice(0, 5).map((w) => `${w.name} ${w.count} 次`).join("，") : "没有调用"}；记录保留 90 天，不记内容
             </p>
           </div>
           <label className="nv-loginmgr-scope" htmlFor={`${id}-u`}>

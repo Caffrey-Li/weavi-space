@@ -42,7 +42,7 @@ const iso = (d: Date | null) => (d ? d.toISOString() : null);
 
 async function reqFor(session: SessionUser, id: string) {
   if (!(await requirementVisible(session, id))) return null;
-  return prisma.requirement.findFirst({ where: { id, deletedAt: null }, select: { id: true, projectId: true, status: true, title: true, startAt: true, plannedEndAt: true, workspaceId: true, archivedAt: true } });
+  return prisma.requirement.findFirst({ where: { id, deletedAt: null }, select: { id: true, projectId: true, status: true, title: true, startAt: true, plannedEndAt: true, actualEndAt: true, workspaceId: true, archivedAt: true } });
 }
 
 function parseDate(v: unknown): Date | null | undefined {
@@ -128,7 +128,7 @@ export async function createTask(session: SessionUser, id: string, body: Record<
   const n = await prisma.requirementTask.count({ where: { requirementId: id } });
   if (n >= 100) return result({ error: "每条需求最多 100 个任务" }, { status: 400 });
   const t = await prisma.requirementTask.create({
-    data: { workspaceId: r.workspaceId, requirementId: id, kind: f.kind!, title: f.title, assigneeId: f.assigneeId ?? null, startAt: f.startAt ?? null, dueAt: f.dueAt ?? null, estimate: f.estimate ?? null, status: f.status ?? "todo", doneAt: f.status === "done" ? new Date() : null, sortOrder: n, createdById: session.id },
+    data: { workspaceId: r.workspaceId, requirementId: id, kind: f.kind!, title: f.title, assigneeId: f.assigneeId ?? null, startAt: f.startAt ?? null, dueAt: f.dueAt ?? null, estimate: f.estimate ?? null, status: f.status ?? "todo", doneAt: f.status === "done" ? new Date() : null, startedAt: f.status === "doing" || f.status === "done" ? new Date() : null, sortOrder: n, createdById: session.id },
   });
   await log(session.id, id, `添加任务 ${taskCodeOf(t)}「${t.title}」`);
   if (f.status && f.status !== "todo") await syncRequirementStatus(session.id, id);
@@ -190,6 +190,7 @@ export async function updateTask(session: SessionUser, id: string, taskId: strin
   if (start && due && start > due) return result({ error: "开始日期不能晚于截止日期" }, { status: 400 });
   const data: Record<string, unknown> = { ...f };
   if (f.status && f.status !== t.status) data.doneAt = f.status === "done" ? new Date() : null;
+  if (f.status && (f.status === "doing" || f.status === "done") && !t.startedAt) data.startedAt = new Date();
   await prisma.requirementTask.update({ where: { id: t.id }, data });
   if (f.status && f.status !== t.status) {
     await log(session.id, id, `任务 ${taskCodeOf(t)} ${TASK_STATUS_LABEL[t.status as TaskStatus] || t.status} → ${TASK_STATUS_LABEL[f.status]}`);
@@ -257,7 +258,7 @@ export async function requirementPlan(session: SessionUser, id: string) {
   const r = await reqFor(session, id);
   if (!r) return null;
   const [tasks, kids, items] = await Promise.all([
-    prisma.requirementTask.findMany({ where: { OR: [{ requirementId: id }, { requirement: { parentId: id, deletedAt: null } }], status: { not: "cancelled" } }, select: { kind: true, status: true, startAt: true, dueAt: true } }),
+    prisma.requirementTask.findMany({ where: { OR: [{ requirementId: id }, { requirement: { parentId: id, deletedAt: null } }], status: { not: "cancelled" } }, select: { kind: true, status: true, startAt: true, dueAt: true, startedAt: true, doneAt: true } }),
     prisma.requirement.count({ where: { parentId: id, deletedAt: null } }),
     prisma.releaseRequirement.findMany({ where: { requirementId: id, release: { status: { notIn: ["cancelled"] } } }, include: { release: { select: { id: true, version: true, plannedAt: true, releasedAt: true, status: true, projectId: true } } } }),
   ]);
@@ -265,7 +266,13 @@ export async function requirementPlan(session: SessionUser, id: string) {
     const ts = tasks.filter((t) => ks.includes(t.kind));
     const starts = ts.map((t) => t.startAt).filter((d): d is Date => !!d);
     const dues = ts.map((t) => t.dueAt).filter((d): d is Date => !!d);
+    // 11-29 实际：最早开始做的时间；全部完成时取最后完成的时间
+    const began = ts.map((t) => t.startedAt || (t.status === "done" ? t.doneAt : null)).filter((d): d is Date => !!d);
+    const allDone = ts.length > 0 && ts.every((t) => t.status === "done");
+    const ends = ts.map((t) => t.doneAt).filter((d): d is Date => !!d);
     return {
+      actualStart: began.length ? iso(new Date(Math.min(...began.map((d) => d.getTime())))) : null,
+      actualEnd: allDone && ends.length ? iso(new Date(Math.max(...ends.map((d) => d.getTime())))) : null,
       count: ts.length,
       done: ts.filter((t) => t.status === "done").length,
       start: starts.length ? iso(new Date(Math.min(...starts.map((d) => d.getTime())))) : null,
@@ -284,7 +291,8 @@ export async function requirementPlan(session: SessionUser, id: string) {
   return {
     dev,
     test,
-    release: rel ? { id: rel.id, version: rel.version, plannedAt: iso(rel.plannedAt), released: rel.status === "released" } : null,
+    release: rel ? { id: rel.id, version: rel.version, plannedAt: iso(rel.plannedAt), released: rel.status === "released", releasedAt: iso(rel.releasedAt) } : null,
+    overall: { plannedStart: iso(r.startAt), plannedEnd: iso(r.plannedEndAt), actualEnd: iso(r.actualEndAt) },
     conflict,
     children: kids,
     canEdit: await can(session, "requirements.edit", r.projectId),

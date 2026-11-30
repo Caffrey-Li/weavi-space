@@ -6,6 +6,7 @@ import { BugBoard } from "@/components/board/BugBoard";
 import { BugListTable } from "@/components/bugs/BugListTable";
 import { NewBugButton } from "@/components/bugs/NewBugButton";
 import { BatchSyncButton } from "@/components/feishu/BatchSyncButton";
+import { CloudDocSyncButton } from "@/components/feishu/CloudDocSyncButton";
 import { textToHtml } from "@/lib/doc-text";
 import { BUG_STATUS } from "@/lib/constants";
 import { Pagination } from "@/components/ui/Pagination";
@@ -168,6 +169,7 @@ export async function BugsView({
             </div>
           </HeadPopover>
           {perms["bugs.edit"] && !mine ? <BatchSyncButton target="bug" projectId={projectId || undefined} /> : null}
+          {perms["bugs.edit"] && !mine ? <CloudDocSyncButton target="bug" projectId={projectId || undefined} /> : null}
           {perms["bugs.edit"] ? (
             <NewBugButton defaultProjectId={projectId || undefined} icon={false} className="btn-primary nv-head-btn" />
           ) : null}

@@ -608,7 +608,7 @@ async function adminPart(c: Ctx): Promise<RolePart> {
       { role: "admin", label: "企业", value: enterprises, note: "企业管理", href: "/system/enterprises" },
       { role: "admin", label: "活跃账号", value: users, note: "已启用", href: "/members" },
       { role: "admin", label: "失败的同步", value: fails.length, note: fails.length ? "云文档 / 云表格" : "最近都正常", danger: fails.length > 0, href: "/system/feishu-tables" },
-      { role: "admin", label: "本月 AI 用量（千 token）", value: Math.round(tokens / 1000), note: "全部企业", href: "/settings/models" },
+      { role: "admin", label: "本月 AI 用量（千 token）", value: Math.round(tokens / 1000), note: "全部企业", href: "/system/quotas" },
     ],
     block: { key: "admin-status", role: "admin", title: "平台状态", count: fails.length, empty: "同步任务最近一次都正常", rows: fails.slice(0, 6) },
     side: [],

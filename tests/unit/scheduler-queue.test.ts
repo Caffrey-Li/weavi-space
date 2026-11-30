@@ -46,11 +46,11 @@ describe("pg-boss 任务队列", () => {
     const [first, second] = await Promise.all([startJobScheduler(), startJobScheduler()]);
     expect(first).toBe(second);
     expect(mock.construct).toHaveBeenCalledOnce();
-    expect(mock.construct).toHaveBeenCalledWith(expect.objectContaining({ schema: "nova_jobs" }));
+    expect(mock.construct).toHaveBeenCalledWith(expect.objectContaining({ schema: "nova_jobs", max: 3 }));
     expect(mock.start).toHaveBeenCalledOnce();
-    expect(mock.createQueue).toHaveBeenCalledTimes(11);
+    expect(mock.createQueue).toHaveBeenCalledTimes(12);
     for (const [, options] of mock.createQueue.mock.calls) expect(options).toMatchObject({ policy: "exclusive", retryLimit: 3, retryDelay: 30, retryBackoff: true });
-    expect(mock.schedule.mock.calls).toEqual([["nova-reminder-scan", "* * * * *"], ["nova-table-scan", "* * * * *"], ["nova-purge-scan", "* * * * *"], ["nova-report-scan", "* * * * *"], ["nova-agent-rule-scan", "* * * * *"], ["nova-skill-update", "23 * * * *"], ["nova-clouddoc-scan", "41 * * * *"], ["nova-git-poll", "*/5 * * * *"]]);
+    expect(mock.schedule.mock.calls).toEqual([["nova-reminder-scan", "* * * * *"], ["nova-table-scan", "* * * * *"], ["nova-purge-scan", "* * * * *"], ["nova-report-scan", "* * * * *"], ["nova-agent-rule-scan", "* * * * *"], ["nova-skill-update", "23 * * * *"], ["nova-clouddoc-scan", "41 * * * *"], ["nova-git-poll", "*/5 * * * *"], ["nova-orgsync-scan", "3 * * * *"]]);
     expect(mock.sendAfter.mock.calls).toEqual([["nova-reminder-scan", {}, {}, 5], ["nova-table-scan", {}, {}, 5], ["nova-purge-scan", {}, {}, 5], ["nova-report-scan", {}, {}, 5], ["nova-agent-rule-scan", {}, {}, 5], ["nova-skill-update", {}, {}, 60], ["nova-clouddoc-scan", {}, {}, 90]]);
     const now = new Date("2026-11-06T01:00:00Z");
     await enqueueReminder("r", now);

@@ -5,6 +5,7 @@ import * as chat from "@pm-collab/core/ai/chat";
 import * as agent from "@pm-collab/core/agent/service";
 import * as rules from "@pm-collab/core/agent/rules";
 import * as budget from "@pm-collab/core/agent/budget";
+import * as copyConfig from "@pm-collab/core/ai/copy-config";
 import { ensureAgent } from "@/lib/agent-runner";
 
 type Res = { body: unknown; init?: { status: number } };
@@ -30,6 +31,8 @@ export const credentialById = {
 export const credentialTest = {
   POST: async (req: Request, ctx: Ctx) => { const b = await json(req); const { id } = await ctx.params; return run((s) => creds.testCredential(s, id, b)); },
 };
+/** 系统 · 企业模型：把一个企业的模型配置复制到其他企业（只有系统超管，服务层校验） */
+export const enterpriseCopy = { POST: async (req: Request) => { const b = await json(req); return run((s) => copyConfig.copyEnterpriseConfig(s, b)); } };
 export const quotas = { PUT: async (req: Request) => { const b = await json(req); return run((s) => creds.setQuota(s, b)); } };
 export const conversations = {
   GET: () => run((s) => chat.listConversations(s)),
@@ -37,6 +40,7 @@ export const conversations = {
 };
 export const conversationById = {
   GET: async (_req: Request, ctx: Ctx) => { const { id } = await ctx.params; return run((s) => chat.getConversation(s, id)); },
+  PATCH: async (req: Request, ctx: Ctx) => { const b = await json(req); const { id } = await ctx.params; return run((s) => chat.renameConversation(s, id, b)); },
   DELETE: async (_req: Request, ctx: Ctx) => { const { id } = await ctx.params; return run((s) => chat.deleteConversation(s, id)); },
 };
 export const actionById = {

@@ -96,7 +96,7 @@ export async function PUT(session: SessionUser, body: Record<string, unknown>) {
   if (scopesIn.some((s) => !isApiScope(s))) return result({ error: "权限范围无效" }, { status: 400 });
   const allowTokens = body.allowTokens !== false;
   if (allowTokens && !scopesIn.length) return result({ error: "允许令牌时至少保留一项范围；要全部禁止请关闭「允许成员使用 API 令牌」" }, { status: 400 });
-  const policy = await savePolicy(p.scope, { allowTokens, scopes: scopesIn.filter(isApiScope) }, session.id);
+  const policy = await savePolicy(p.scope, { allowTokens, scopes: scopesIn.filter(isApiScope), maxSecretLevel: body.maxSecretLevel === undefined ? (await readPolicy(p.scope, true)).maxSecretLevel : Number(body.maxSecretLevel) }, session.id);
   await prisma.activityLog.create({ data: { entityType: "api_policy", entityId: p.scope || "system", action: "updated", actorId: session.id, toValue: JSON.stringify(policy) } });
   return result({ ok: true, policy, allScopes: API_SCOPES });
 }

@@ -475,7 +475,7 @@ function useCaseAi(pageId: string, enabled: boolean) {
   }, [enabled]);
   const run = async (field: "all" | "precondition" | "expected", text: string, current: TestCase) => {
     const [credentialId, model] = pick.split("|");
-    if (!credentialId) throw new Error("还没有可用的模型（设置 · 模型管理里添加）");
+    if (!credentialId) throw new Error("还没有可用的模型（设置 · 我的模型里添加）");
     setBusy(field);
     try {
       const r = await fetch(`/api/docs/pages/${pageId}/cases`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "ai", field, text, current, credentialId, model }) });
@@ -527,7 +527,7 @@ function CaseEditor({ value, onClose, onSave, onDelete, pageId, canAi }: { value
             <textarea id={`${id}-ai`} className="input" rows={2} maxLength={4000} value={desc} placeholder="例：V1 会员登录后进会员中心，能看到等级 V1、成长值 0/1000 和进度条" onChange={(e) => setDesc(e.target.value)} />
             <div className="nv-case-ai-row">
               <select className="input nv-dl-model-mini" aria-label="模型" value={ai.pick} onChange={(e) => ai.setPick(e.target.value)}>
-                {!ai.models?.length ? <option value="">{ai.models ? "还没有模型（设置 · 模型管理）" : "正在加载模型…"}</option> : null}
+                {!ai.models?.length ? <option value="">{ai.models ? "还没有模型（设置 · 我的模型）" : "正在加载模型…"}</option> : null}
                 {(ai.models || []).map((o) => (
                   <option key={`${o.credentialId}|${o.model}`} value={`${o.credentialId}|${o.model}`}>
                     {o.label}

@@ -47,14 +47,20 @@ export async function list(resource: Resource, access: Access, params: { page: n
   }
 }
 
-export async function detail(resource: Resource | "pages", id: string, access: Access) {
+export async function detail(resource: Resource | "pages", id: string, access: Access, user?: { id: string; globalRole: string }) {
   switch (resource) {
     case "projects": return prisma.project.findFirst({ where: { id, status: { not: "space" }, AND: [projectWhere(access)] }, select: project });
     case "requirements": return prisma.requirement.findFirst({ where: { id, AND: [requirementWhere(access)] }, select: requirement });
     case "bugs": return prisma.bug.findFirst({ where: { id, AND: [bugWhere(access)] }, select: bug });
     case "releases": return prisma.release.findFirst({ where: { id, AND: [inProjectsWhere(access)] }, select: release });
     case "products": return prisma.product.findFirst({ where: { id, AND: [productWhere(access)] }, select: product });
-    case "pages": return prisma.docPage.findFirst({ where: { id, AND: [inProjectsWhere(access)] }, select: page });
+    // 11-29 密级：开放接口 / MCP 按企业「数据开放」设的最高密级（默认 L2）和本人权限，自己创建的不限
+    case "pages": {
+      const p = await prisma.docPage.findFirst({ where: { id, AND: [inProjectsWhere(access)] }, select: { ...page, secretLevel: true } });
+      if (!p) return null;
+      const { apiCanSeeSecret } = await import("../docs/secret");
+      return (await apiCanSeeSecret(user || { id: access.userId, globalRole: "member" }, p)) ? p : null;
+    }
     default: return null;
   }
 }

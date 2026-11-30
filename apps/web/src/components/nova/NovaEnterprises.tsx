@@ -1,5 +1,6 @@
 "use client";
 
+import { accountLabel } from "@pm-collab/core/shared/unbound-account";
 import { useEffect, useId, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Copy, Info } from "lucide-react";
@@ -135,7 +136,7 @@ export function NovaEnterprises({ enterprises: initial }: { enterprises: NovaEnt
       </div>
       <p className="nv-pos-note" role="note">
         <Info size={14} aria-hidden="true" />
-        每个企业有唯一的企业超级管理员，由 Weavi Space 系统超管指定；企业超管维护本企业的部门和成员。企业成员用专属登录链接登录。
+        企业成员用专属登录链接登录；每个企业一位企业超管，由系统超管指定。
       </p>
       <div className="list-table-scroll nv-list-scroll">
         <div className="nv-pos-table" role="table" aria-label={`企业列表，共 ${rows.length} 个`}>
@@ -161,7 +162,7 @@ export function NovaEnterprises({ enterprises: initial }: { enterprises: NovaEnt
                   <>
                     <b>{e.admin.name}</b>
                     <span aria-hidden="true">·</span>
-                    <span className="nv-nova-admin-email">{e.admin.email}</span>
+                    <span className="nv-nova-admin-email">{accountLabel(e.admin.email)}</span>
                   </>
                 ) : (
                   <span className="nv-tag is-warning">未指定</span>
@@ -316,7 +317,7 @@ export function NovaEnterprises({ enterprises: initial }: { enterprises: NovaEnt
                     <option value="">{candidates ? "请选择" : "加载中…"}</option>
                     {(candidates || []).map((u) => (
                       <option key={u.id} value={u.id}>
-                        {u.name}（{u.email}）
+                        {u.name}（{accountLabel(u.email)}）
                       </option>
                     ))}
                   </select>

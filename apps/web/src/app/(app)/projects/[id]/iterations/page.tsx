@@ -19,7 +19,7 @@ export default async function ProjectIterationsPage(props: { params: Promise<{ i
   return (
     <div className="page-overview is-wider">
       <PageContext scope="project" projectId={id} crumbs={[{ label: "项目", href: "/projects" }, { label: project.name, href: `/projects/${id}` }, { label: "迭代" }]} />
-      <ProjectIterations projectId={id} data={data} scrum={flow.mode === "scrum"} />
+      <ProjectIterations projectId={id} data={data} scrum={flow.mode === "scrum"} weeks={flow.modeOptions.scrum.weeks} carryOver={flow.modeOptions.scrum.carryOver} />
     </div>
   );
 }

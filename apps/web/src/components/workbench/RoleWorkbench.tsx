@@ -137,8 +137,8 @@ function Side({ c }: { c: WbSideCard }) {
   );
 }
 
-/** 工作台主体（Figma 95）：4 指标 + 主栏（待我处理、各角色主区块）+ 右侧 300 侧栏 */
-export function RoleWorkbenchBody({ data, extraSide }: { data: Data; extraSide?: React.ReactNode }) {
+/** 工作台主体（Figma 95）：4 指标 + 入口卡（afterKpis：我的待办 / 我的 Bug / 需求池）+ 主栏（待我处理、各角色主区块）+ 右侧 300 侧栏 */
+export function RoleWorkbenchBody({ data, extraSide, afterKpis }: { data: Data; extraSide?: React.ReactNode; afterKpis?: React.ReactNode }) {
   const multi = data.roles.length > 1;
   return (
     <>
@@ -154,6 +154,7 @@ export function RoleWorkbenchBody({ data, extraSide }: { data: Data; extraSide?:
           </Link>
         ))}
       </div>
+      {afterKpis}
       <div className="nv-wb-body">
         <div className="nv-wb-main">
           <Inbox items={data.inbox} multi={multi} />

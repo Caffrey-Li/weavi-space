@@ -10,11 +10,11 @@ type ProviderView = { kind: string; label: string; enabled: boolean; channelOnly
 type Data = { scopes: { id: string; name: string }[]; scope: string; providers: ProviderView[] };
 
 const DESC: Record<string, string> = {
-  feishu: "成员在登录页扫飞书二维码登录。在飞书开放平台建企业自建应用，开通网页应用和「获取用户基本信息」权限。",
-  wecom: "成员用企业微信扫码登录。在企业微信管理后台建自建应用，设置「企业微信授权登录」的可信域名。",
-  dingtalk: "成员用钉钉扫码登录。在钉钉开放平台建企业内部应用，开通「个人信息读权限」并登记回调地址。",
-  email: "成员在登录页填邮箱收验证码登录；邀请和重置链接也会发到邮箱。",
-  sms: "成员在登录页填手机号收验证码登录（阿里云短信，按条计费，需要先通过签名和模板审核）。",
+  feishu: "扫飞书二维码登录",
+  wecom: "企业微信扫码登录",
+  dingtalk: "钉钉扫码登录",
+  email: "邮箱收验证码登录；邀请和重置链接也发到邮箱",
+  sms: "手机号收验证码登录（阿里云短信，需先通过签名和模板审核）",
 };
 
 /**
@@ -57,6 +57,15 @@ export function LoginManagement({ initial }: { initial: Data }) {
     setForm(Object.fromEntries(p.fields.map((f) => [f.key, f.type === "boolean" ? Boolean(f.value) : f.secret ? "" : String(f.value ?? "")])));
   }
 
+  // 从飞书配置指引「去填写」过来（?edit=feishu）时直接打开对应的配置弹窗
+  useEffect(() => {
+    const kind = new URLSearchParams(window.location.search).get("edit");
+    const p = kind ? initial.providers.find((x) => x.kind === kind && !x.channelOnly) : null;
+    if (p) openEdit(p);
+    // 只在进入页面时处理一次
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     if (!editing || busy) return;
@@ -73,7 +82,7 @@ export function LoginManagement({ initial }: { initial: Data }) {
     <div className="nv-set">
       <header className="nv-set-title">
         <h1>登录管理</h1>
-        <p>账号密码登录始终可用。其他方式开启并配置后，会出现在{enterpriseScope ? "本企业的专属登录链接" : "登录页"}上。第三方登录只用来登录，不同步组织架构；账号仍由管理员邀请。</p>
+        <p>账号密码登录始终可用；其他方式开启后出现在{enterpriseScope ? "本企业的专属登录链接" : "登录页"}上。</p>
       </header>
       {data.scopes.length > 1 ? (
         <label className="nv-loginmgr-scope" htmlFor={`${baseId}-scope`}>
@@ -91,7 +100,7 @@ export function LoginManagement({ initial }: { initial: Data }) {
         <li className="nv-loginmgr-item">
           <div className="nv-loginmgr-main">
             <b>账号密码</b>
-            <p>邮箱 + 密码登录。管理员看不到密码，只能发重置链接。</p>
+            <p>管理员看不到密码，只能发重置链接</p>
           </div>
           <span className="nv-tag is-success">始终开启</span>
         </li>

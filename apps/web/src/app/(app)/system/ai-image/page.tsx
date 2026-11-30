@@ -18,7 +18,7 @@ export default async function AiImagePage() {
         <div className="nv-set nv-ftab">
           <header className="nv-set-title">
             <h1>AI 生图</h1>
-            <p>每个企业单独配置：配置后，本企业的项目编辑时可以用「AI 生成」按名称和描述生成背景图和图标，按张数和单价核算费用。支持 OpenAI 兼容的图片生成接口，如火山方舟豆包 Seedream。</p>
+            <p>配置后，项目编辑时可用「AI 生成」背景图和图标，按张计费。</p>
           </header>
           <AiImageForm />
         </div>

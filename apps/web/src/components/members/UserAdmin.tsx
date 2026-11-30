@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Briefcase, Network, Search, Shield } from "lucide-react";
+import { Briefcase, Network, Search, Shield, UserCheck, UserX } from "lucide-react";
 import { WorkHeader } from "@/components/layout/WorkHeader";
 import { ProjectIcon } from "@/components/projects/ProjectIcon";
 import { Avatar } from "@/components/ui/Avatar";
@@ -257,10 +257,25 @@ export function UserAdmin({
     const data = await res.json();
     if (!res.ok) {
       setMsg(data.error || "更新失败");
-      return;
+      return false;
     }
     setUsers((prev) => prev.map((u) => (u.id === id ? { ...u, ...data.user } : u)));
     router.refresh();
+    return true;
+  }
+
+  /** 停用前确认（会立刻退出登录），启用 / 停用后给结果反馈 */
+  async function setActive(u: UserRow, active: boolean) {
+    if (!active) {
+      const ok = await confirm({
+        title: `停用账号「${u.name}」？`,
+        body: "停用后立即退出登录、不能再登录，数据和项目成员关系都保留，随时可以重新启用。",
+        confirmLabel: "停用",
+        tone: "danger",
+      });
+      if (!ok) return;
+    }
+    if (await patchUser(u.id, { isActive: active })) toast.success(active ? `已启用「${u.name}」` : `已停用「${u.name}」`);
   }
 
   async function deleteUser(u: UserRow) {
@@ -381,6 +396,52 @@ export function UserAdmin({
     if (batch.kind === "org") notifyOrgsChanged();
   }
 
+  /** 批量停用 / 启用（11-29）：只处理状态会变的人；先确认，完成后提示结果 */
+  const selectedActive = selectedUsers.filter((u) => u.isActive);
+  const selectedInactive = selectedUsers.filter((u) => !u.isActive);
+  async function batchSetActive(active: boolean) {
+    const list = active ? selectedInactive : selectedActive;
+    if (!list.length || batchBusy) return;
+    if (!active && list.some((u) => u.id === currentUserId)) {
+      toast.error("选中的成员里有你自己，不能停用自己的账号");
+      return;
+    }
+    const names = list.slice(0, 5).map((u) => u.name).join("、") + (list.length > 5 ? ` 等 ${list.length} 人` : "");
+    const others = selectedUsers.length - list.length;
+    const ok = await confirm(
+      active
+        ? {
+            title: `启用 ${list.length} 个账号？`,
+            body: `${names}。启用后可以重新登录。${others ? `另外 ${others} 人已是启用状态，不受影响。` : ""}`,
+            confirmLabel: "启用",
+          }
+        : {
+            title: `停用 ${list.length} 个账号？`,
+            body: `${names}。停用后立即退出登录、不能再登录，数据和项目成员关系都保留，随时可以重新启用。${others ? `另外 ${others} 人已是停用状态，不受影响。` : ""}`,
+            confirmLabel: "停用",
+            tone: "danger",
+          },
+    );
+    if (!ok) return;
+    setBatchBusy(true);
+    const res = await fetch("/api/users/batch", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ids: list.map((u) => u.id), isActive: active }),
+    });
+    const data = await res.json().catch(() => ({}));
+    setBatchBusy(false);
+    if (!res.ok) {
+      toast.error(data.error || (active ? "启用失败，请重试" : "停用失败，请重试"));
+      return;
+    }
+    const ids = new Set(list.map((u) => u.id));
+    setUsers((prev) => prev.map((u) => (ids.has(u.id) ? { ...u, isActive: active } : u)));
+    toast.success(`已${active ? "启用" : "停用"} ${data.count ?? list.length} 人`);
+    setSelected(new Set());
+    router.refresh();
+  }
+
   async function copyTemp() {
     if (!shownLink) return;
     try {
@@ -472,6 +533,18 @@ export function UserAdmin({
               <Briefcase size={14} aria-hidden="true" />
               调整岗位
             </button>
+            {selectedActive.length ? (
+              <button type="button" className="btn-secondary nv-head-btn" disabled={batchBusy} onClick={() => void batchSetActive(false)}>
+                <UserX size={14} aria-hidden="true" />
+                停用{selectedInactive.length ? `（${selectedActive.length}）` : ""}
+              </button>
+            ) : null}
+            {selectedInactive.length ? (
+              <button type="button" className="btn-secondary nv-head-btn" disabled={batchBusy} onClick={() => void batchSetActive(true)}>
+                <UserCheck size={14} aria-hidden="true" />
+                启用{selectedActive.length ? `（${selectedInactive.length}）` : ""}
+              </button>
+            ) : null}
             <span className="flex-1" />
             <button type="button" className="btn-ghost nv-head-btn" onClick={() => setSelected(new Set())}>
               取消选择
@@ -562,8 +635,8 @@ export function UserAdmin({
                       { label: "编辑", onSelect: () => openEdit(u) },
                       { label: u.invited ? "重新生成邀请码" : u.pending ? "重新发送重置链接" : "重置密码", onSelect: () => { setMsg(""); setPwdOpen(u); } },
                       u.isActive
-                        ? { label: "停用账号", tone: "danger", disabled: u.id === currentUserId, onSelect: () => void patchUser(u.id, { isActive: false }) }
-                        : { label: "启用账号", onSelect: () => void patchUser(u.id, { isActive: true }) },
+                        ? { label: "停用账号", tone: "danger", disabled: u.id === currentUserId, onSelect: () => void setActive(u, false) }
+                        : { label: "启用账号", onSelect: () => void setActive(u, true) },
                       { label: "删除账号", tone: "danger", disabled: u.id === currentUserId, onSelect: () => void deleteUser(u) },
                     ]}
                   />

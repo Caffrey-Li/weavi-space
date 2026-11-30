@@ -654,7 +654,7 @@ export function ReportStage({ id, tests, canEdit, prdHref, reload, toTest, space
     setAutoTried(autoRunId);
     onAutoDone?.();
     if (!credentialId) {
-      toast.error("没有可用的模型，先在「设置 · 模型管理」里添加，再点「生成测试报告」");
+      toast.error("没有可用的模型，先在「设置 · 我的模型」里添加，再点「生成测试报告」");
       return;
     }
     void makeReport(autoRunId);

@@ -3,7 +3,8 @@ import type { SessionUser } from "../auth";
 import { result } from "../nova/result";
 import { managedEnterprise } from "../ai/credentials";
 import { listOrgs, subtreeIds } from "../shared/org";
-import { providerConfig } from "../login/providers";
+import { providerConfig, saveProvider } from "../login/providers";
+import { mask, openText, sealText } from "../shared/secure-config";
 import { normalizePhone, sealPhone } from "../login/phone";
 
 /**
@@ -133,6 +134,39 @@ export async function fetchFeishuDirectory(appId: string, appSecret: string): Pr
   return { depts, users: Array.from(users.values()) };
 }
 
+// ———————————————————— 同步配置（11-29） ————————————————————
+
+/**
+ * 企业自己的同步配置，存 enterprise_settings（key = org_sync，密文 JSON），不改表：
+ * - options：默认同步选项（页面上的三个勾选，自动同步也按它执行）；
+ * - auto：off | daily，hour：每天几点（服务器本机时间）；自动同步直接执行，不经预览。
+ * 飞书应用的 App ID / Secret 和「登录管理」共用同一份（login_providers），这里改不影响飞书登录的开关。
+ */
+export type OrgSyncSettings = { options: SyncOptions; auto: "off" | "daily"; hour: number };
+const SETTINGS_KEY = "org_sync";
+const DEFAULT_SETTINGS: OrgSyncSettings = { options: { createUsers: false, moveUsers: false, deactivate: false }, auto: "off", hour: 2 };
+
+const cleanOptions = (o: unknown): SyncOptions => {
+  const v = (o || {}) as Record<string, unknown>;
+  return { createUsers: v.createUsers === true, moveUsers: v.moveUsers === true, deactivate: v.deactivate === true };
+};
+
+export function parseOrgSyncSettings(raw: string | null | undefined): OrgSyncSettings {
+  if (!raw) return { ...DEFAULT_SETTINGS, options: { ...DEFAULT_SETTINGS.options } };
+  try {
+    const v = JSON.parse(raw) as Record<string, unknown>;
+    const h = Math.floor(Number(v.hour));
+    return { options: cleanOptions(v.options), auto: v.auto === "daily" ? "daily" : "off", hour: h >= 0 && h <= 23 ? h : DEFAULT_SETTINGS.hour };
+  } catch {
+    return { ...DEFAULT_SETTINGS, options: { ...DEFAULT_SETTINGS.options } };
+  }
+}
+
+async function readSettings(enterpriseId: string) {
+  const row = await prisma.enterpriseSetting.findUnique({ where: { enterpriseId_key: { enterpriseId, key: SETTINGS_KEY } } });
+  return { settings: parseOrgSyncSettings(row ? openText(row.valueEnc) : null), updatedById: row?.updatedById ?? null };
+}
+
 // ———————————————————— 管理接口 ————————————————————
 
 async function scopeOf(session: SessionUser, raw: unknown) {
@@ -140,32 +174,108 @@ async function scopeOf(session: SessionUser, raw: unknown) {
   return ent.current ? { list: ent.list, current: ent.current } : null;
 }
 
-const cleanOptions = (o: unknown): SyncOptions => {
-  const v = (o || {}) as Record<string, unknown>;
-  return { createUsers: v.createUsers === true, moveUsers: v.moveUsers === true, deactivate: v.deactivate === true };
-};
-
 export async function orgSyncInfo(session: SessionUser, scopeRaw: string | null) {
   const s = await scopeOf(session, scopeRaw);
   if (!s) return result({ error: "只有系统超管和企业超管可以同步组织架构" }, { status: 403 });
   const p = await providerConfig(s.current.id, "feishu");
-  const last = await prisma.activityLog.findFirst({ where: { entityType: "org_sync", entityId: s.current.id }, orderBy: { createdAt: "desc" }, select: { createdAt: true, message: true } });
-  return result({ scopes: s.list, scope: s.current.id, configured: Boolean(p?.config.appId && p?.config.appSecret), last: last ? { at: last.createdAt.toISOString(), message: last.message } : null });
+  const last = await prisma.activityLog.findFirst({ where: { entityType: "org_sync", entityId: s.current.id, action: { in: ["synced", "auto_synced"] } }, orderBy: { createdAt: "desc" }, select: { createdAt: true, message: true } });
+  const { settings } = await readSettings(s.current.id);
+  return result({
+    scopes: s.list,
+    scope: s.current.id,
+    configured: Boolean(p?.config.appId && p?.config.appSecret),
+    app: { appId: String(p?.config.appId || ""), secretMasked: mask(String(p?.config.appSecret || "")), loginEnabled: Boolean(p?.enabled) },
+    settings,
+    last: last ? { at: last.createdAt.toISOString(), message: last.message } : null,
+  });
+}
+
+/** 保存配置 { scope, appId?, appSecret?(留空 = 沿用), options, auto, hour } */
+export async function saveOrgSyncSettings(session: SessionUser, body: Record<string, unknown>) {
+  const s = await scopeOf(session, body.scope);
+  if (!s || (body.scope && String(body.scope) !== s.current.id)) return result({ error: "没有这个企业的管理权限" }, { status: 403 });
+  if (session.isDemo) return result({ error: "体验账号不能修改" }, { status: 403 });
+  const enterpriseId = s.current.id;
+  if (body.appId !== undefined || body.appSecret) {
+    const appId = String(body.appId ?? "").trim();
+    if (appId && !/^cli_[A-Za-z0-9]{6,40}$/.test(appId)) return result({ error: "App ID 格式不对，应是 cli_ 开头的一串字母数字" }, { status: 400 });
+    const r = await saveProvider(enterpriseId, "feishu", { config: { appId, appSecret: String(body.appSecret || "") } }, session.id);
+    if ("error" in r) return result({ error: r.error }, { status: 400 });
+  }
+  const settings = parseOrgSyncSettings(JSON.stringify({ options: body.options, auto: body.auto, hour: body.hour }));
+  if (settings.auto === "daily") {
+    const p = await providerConfig(enterpriseId, "feishu");
+    if (!p?.config.appId || !p.config.appSecret) return result({ error: "先填好飞书应用的 App ID 和 App Secret，才能开启自动同步" }, { status: 400 });
+  }
+  const valueEnc = sealText(JSON.stringify(settings));
+  await prisma.enterpriseSetting.upsert({
+    where: { enterpriseId_key: { enterpriseId, key: SETTINGS_KEY } },
+    create: { enterpriseId, key: SETTINGS_KEY, valueEnc, updatedById: session.id },
+    update: { valueEnc, updatedById: session.id },
+  });
+  await prisma.activityLog.create({ data: { entityType: "org_sync", entityId: enterpriseId, action: "settings", actorId: session.id, message: `更新飞书组织同步配置：自动同步${settings.auto === "daily" ? `每天 ${settings.hour}:00` : "关闭"}` } });
+  return result({ ok: true, settings });
+}
+
+/** 测试连接：用当前保存的应用取令牌、读一页部门 */
+export async function testOrgSync(session: SessionUser, scopeRaw: unknown) {
+  const s = await scopeOf(session, scopeRaw);
+  if (!s) return result({ error: "没有这个企业的管理权限" }, { status: 403 });
+  const p = await providerConfig(s.current.id, "feishu");
+  if (!p?.config.appId || !p.config.appSecret) return result({ error: "还没有填写飞书应用" }, { status: 400 });
+  try {
+    const token = await tenantToken(String(p.config.appId), String(p.config.appSecret));
+    const d = await fsGet<{ items?: unknown[]; has_more?: boolean }>(token, "/contact/v3/departments/0/children", { page_size: "50", department_id_type: "open_department_id" });
+    return result({ ok: true, message: `连接正常，能读到 ${d.items?.length || 0}${d.has_more ? "+" : ""} 个一级部门` });
+  } catch (e) {
+    return result({ error: (e as Error).message }, { status: 400 });
+  }
 }
 
 /** { scope, apply?: boolean, options } ：apply 为 false 时只预览 */
 export async function runOrgSync(session: SessionUser, body: Record<string, unknown>) {
   const s = await scopeOf(session, body.scope);
   if (!s || (body.scope && String(body.scope) !== s.current.id)) return result({ error: "没有这个企业的管理权限" }, { status: 403 });
-  const enterpriseId = s.current.id;
+  const r = await syncEnterprise(s.current.id, session.id, cleanOptions(body.options), body.apply === true);
+  return "error" in r ? result({ error: r.error }, { status: 400 }) : result(r);
+}
+
+/** 自动同步：每小时看一次，开了「每天」、到了设定的整点、今天还没自动同步过的企业执行（用保存配置的人的身份记日志） */
+let autoRunning = false;
+export async function runDueOrgSync(now = new Date()) {
+  if (autoRunning) return 0;
+  autoRunning = true;
+  let n = 0;
+  try {
+    const rows = await prisma.enterpriseSetting.findMany({ where: { key: SETTINGS_KEY } });
+    for (const row of rows) {
+      const st = parseOrgSyncSettings(openText(row.valueEnc));
+      if (st.auto !== "daily" || now.getHours() !== st.hour) continue;
+      const dayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+      if (await prisma.activityLog.findFirst({ where: { entityType: "org_sync", entityId: row.enterpriseId, action: "auto_synced", createdAt: { gte: dayStart } }, select: { id: true } })) continue;
+      const actor = row.updatedById ? await prisma.user.findUnique({ where: { id: row.updatedById }, select: { id: true, isActive: true } }) : null;
+      try {
+        const r = await syncEnterprise(row.enterpriseId, actor?.isActive ? actor.id : null, st.options, true, true);
+        if ("error" in r) await prisma.activityLog.create({ data: { entityType: "org_sync", entityId: row.enterpriseId, action: "auto_synced", actorId: actor?.id ?? null, message: `飞书组织自动同步失败：${r.error}` } });
+        else n++;
+      } catch (e) {
+        console.error("[组织同步] 自动同步失败", e instanceof Error ? e.message : e);
+      }
+    }
+  } finally {
+    autoRunning = false;
+  }
+  return n;
+}
+
+async function syncEnterprise(enterpriseId: string, actorId: string | null, options: SyncOptions, apply: boolean, auto = false) {
   const p = await providerConfig(enterpriseId, "feishu");
-  if (!p?.config.appId || !p.config.appSecret) return result({ error: "本企业还没有配置飞书应用：请先在「登录管理」里填写本企业飞书应用的 App ID 和 App Secret" }, { status: 400 });
-  const options = cleanOptions(body.options);
+  if (!p?.config.appId || !p.config.appSecret) return { error: "本企业还没有配置飞书应用：请先在上方「飞书应用」里填写 App ID 和 App Secret" };
   let dir;
   try {
     dir = await fetchFeishuDirectory(String(p.config.appId), String(p.config.appSecret));
   } catch (e) {
-    return result({ error: (e as Error).message }, { status: 400 });
+    return { error: (e as Error).message };
   }
   const load = async () => {
     const all = await listOrgs();
@@ -176,13 +286,13 @@ export async function runOrgSync(session: SessionUser, body: Record<string, unkn
     const members = await prisma.user.findMany({ where: { orgId: { in: ids } }, select: { id: true, name: true, email: true, orgId: true, isActive: true, globalRole: true } });
     const idRows = await prisma.userIdentity.findMany({ where: { provider: "feishu", scope: enterpriseId, userId: { in: members.map((m) => m.id) } } });
     const ent = await prisma.organization.findUnique({ where: { id: enterpriseId }, select: { adminUserId: true } });
-    const protectedIds = new Set(members.filter((m) => m.globalRole === "admin" || m.id === ent?.adminUserId || m.id === session.id).map((m) => m.id));
+    const protectedIds = new Set(members.filter((m) => m.globalRole === "admin" || m.id === ent?.adminUserId || m.id === actorId).map((m) => m.id));
     return { orgs, mapping, members, identities: new Map(idRows.map((r) => [r.externalId, r.userId])), protectedIds };
   };
   const ctx = await load();
   const plan = planSync({ enterpriseId, depts: dir.depts, users: dir.users, options, ...ctx });
   const summary = { depts: dir.depts.length, users: dir.users.length, deptCreate: plan.deptCreate.length, deptRename: plan.deptRename.length, deptMissing: plan.deptMissing.length, userBind: plan.userBind.length, userCreate: plan.userCreate.length, userMove: plan.userMove.length, userDeactivate: plan.userDeactivate.length, skipped: plan.skipped.length };
-  if (body.apply !== true) return result({ preview: true, summary, plan: { ...plan, skipped: plan.skipped.slice(0, 50) } });
+  if (!apply) return { preview: true, summary, plan: { ...plan, skipped: plan.skipped.slice(0, 50) } };
 
   // 执行：先部门（按层级，父部门先建），再成员
   const mapping = new Map(ctx.mapping);
@@ -219,7 +329,7 @@ export async function runOrgSync(session: SessionUser, body: Record<string, unkn
     await prisma.user.updateMany({ where: { id: { in: plan.userDeactivate.map((d) => d.userId) } }, data: { isActive: false } });
     await revokeUserSessions(plan.userDeactivate.map((d) => d.userId));
   }
-  const message = `飞书组织同步：新建部门 ${plan.deptCreate.length - pending.length}，改名 ${plan.deptRename.length}，绑定成员 ${plan.userBind.length}，新建账号 ${created}，调整部门 ${plan.userMove.length}，停用 ${plan.userDeactivate.length}${plan.skipped.length ? `，跳过 ${plan.skipped.length}` : ""}`;
-  await prisma.activityLog.create({ data: { entityType: "org_sync", entityId: enterpriseId, action: "synced", actorId: session.id, message, toValue: JSON.stringify({ ...summary, userCreate: created, options }) } });
-  return result({ ok: true, message, summary: { ...summary, userCreate: created } });
+  const message = `飞书组织${auto ? "自动" : ""}同步：新建部门 ${plan.deptCreate.length - pending.length}，改名 ${plan.deptRename.length}，绑定成员 ${plan.userBind.length}，新建账号 ${created}，调整部门 ${plan.userMove.length}，停用 ${plan.userDeactivate.length}${plan.skipped.length ? `，跳过 ${plan.skipped.length}` : ""}`;
+  await prisma.activityLog.create({ data: { entityType: "org_sync", entityId: enterpriseId, action: auto ? "auto_synced" : "synced", actorId, message, toValue: JSON.stringify({ ...summary, userCreate: created, options }) } });
+  return { ok: true, message, summary: { ...summary, userCreate: created } };
 }

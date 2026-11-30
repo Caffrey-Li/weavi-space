@@ -23,6 +23,9 @@ import {
   flowStatusLabel,
   labelConflict,
   parseLabels,
+  parseModeOptions,
+  skippedStage,
+  wholeProjectFloor,
   projectFlowFromRow,
   resolveFlow,
   type EffectiveFlow,
@@ -102,12 +105,40 @@ export async function checkStatusChange(r: { id: string; projectId: string | nul
   const flow = await flowForRequirement(r);
   if (flow.hidden.includes(to)) return `「${flowStatusLabel(to, flow.labels)}」阶段已停用，请选择其他阶段`;
   if (flow.reviewRequired && crossesReviewGate(r.status, to) && !(await hasApprovedReview(r))) return REVIEW_GATE_MESSAGE;
+  const modeError = await checkModeRules(flow, r, to);
+  if (modeError) return modeError;
   // T43 关卡：缺什么一次说清楚
   const stage = gateStageFor(r.status, to);
   if (stage && flow.gates.length) {
     const { missingGates, GATE_STAGE_LABEL } = await import("./gates");
     const miss = await missingGates(r, stage, flow.gates);
     if (miss.length) return `${GATE_STAGE_LABEL[stage]}前还缺：${miss.join("、")}`;
+  }
+  return null;
+}
+
+/** 11-29 研发模式自己的规则（只拦手动改状态，自动推进不受影响） */
+async function checkModeRules(flow: EffectiveFlow, r: { id: string; projectId: string | null; status: string }, to: string): Promise<string | null> {
+  if (to === r.status || !r.projectId) return null;
+  const o = flow.modeOptions;
+  if (flow.mode === "kanban") {
+    const limit = o.kanban.wip[to as keyof typeof o.kanban.wip];
+    if (limit) {
+      const n = await prisma.requirement.count({ where: { projectId: r.projectId, status: to, deletedAt: null, id: { not: r.id } } });
+      if (n >= limit) return `「${flowStatusLabel(to, flow.labels)}」已经有 ${n} 条需求，达到在制品上限 ${limit} 条，先把手上的做完`;
+    }
+  }
+  if (flow.mode === "phase") {
+    if (o.phase.noSkip) {
+      const skipped = skippedStage(r.status, to);
+      if (skipped) return `阶段式流程不能跳过「${skipped}」阶段，请先推进到${skipped}阶段`;
+    }
+    const w = o.phase.wholeProject ? wholeProjectFloor(r.status, to) : null;
+    if (w) {
+      const before = ALL.slice(0, ALL.indexOf(w.floor));
+      const n = await prisma.requirement.count({ where: { projectId: r.projectId, deletedAt: null, id: { not: r.id }, status: { in: before } } });
+      if (n) return `本项目按阶段整体推进：还有 ${n} 条需求没完成「${w.stage}」阶段，全部完成后才能进入下一阶段`;
+    }
   }
   return null;
 }
@@ -138,8 +169,8 @@ export async function autoTarget(r: { id: string; projectId: string | null; crea
 /**
  * 布局下发给浏览器的流程：base = 本人企业的流程；projects = 和 base 不一样的项目（只含看得到的项目）。
  */
-export type ClientFlow = { hidden: string[]; labels: Record<string, string>; reviewRequired: boolean; mode: EffectiveFlow["mode"]; designStage: boolean; gates: GateKey[] };
-const clientOf = (f: EffectiveFlow): ClientFlow => ({ hidden: f.hidden, labels: f.labels, reviewRequired: f.reviewRequired, mode: f.mode, designStage: f.designStage, gates: f.gates });
+export type ClientFlow = { hidden: string[]; labels: Record<string, string>; reviewRequired: boolean; mode: EffectiveFlow["mode"]; designStage: boolean; gates: GateKey[]; wip?: Record<string, number> };
+const clientOf = (f: EffectiveFlow): ClientFlow => ({ hidden: f.hidden, labels: f.labels, reviewRequired: f.reviewRequired, mode: f.mode, designStage: f.designStage, gates: f.gates, ...(f.mode === "kanban" && Object.keys(f.modeOptions.kanban.wip).length ? { wip: f.modeOptions.kanban.wip as Record<string, number> } : {}) });
 
 export async function clientFlows(user: SessionUser): Promise<{ base: ClientFlow; projects: Record<string, ClientFlow> }> {
   const base = await flowForUser(user);
@@ -285,6 +316,7 @@ export async function enterprisePUT(session: SessionUser, body: Record<string, u
     allowProjectMode: typeof body.allowProjectMode === "boolean" ? body.allowProjectMode : before.allowProjectMode,
     allowProjectGates: typeof body.allowProjectGates === "boolean" ? body.allowProjectGates : before.allowProjectGates,
     reviewerRoles: JSON.stringify(body.reviewerRoles !== undefined ? parseIdList(body.reviewerRoles) : before.reviewerRoles),
+    modeOptions: JSON.stringify(body.modeOptions !== undefined ? parseModeOptions(body.modeOptions) : before.modeOptions),
     updatedById: session.id,
   };
   // T54：启用需求评审必须配评审人（默认评审岗位）
@@ -303,7 +335,7 @@ export async function projectGET(session: SessionUser, projectId: string) {
   const canEdit = !session.isDemo && (await can(session, "project.edit", projectId));
   return result({
     projectId,
-    inherited: { hidden: Array.from(new Set([...sys, ...(ent?.hidden || [])])), labels: ent?.labels || {}, reviewRequired: Boolean(ent?.reviewRequired), mode: ent?.mode || "kanban", designStage: Boolean(ent?.designStage), gates: ent?.gates || [], reviewerRoles: ent?.reviewerRoles || [] },
+    inherited: { hidden: Array.from(new Set([...sys, ...(ent?.hidden || [])])), labels: ent?.labels || {}, reviewRequired: Boolean(ent?.reviewRequired), mode: ent?.mode || "kanban", designStage: Boolean(ent?.designStage), gates: ent?.gates || [], reviewerRoles: ent?.reviewerRoles || [], modeOptions: flow.modeOptions },
     allowStages: ent ? ent.allowProjectStages : true,
     allowReview: ent ? ent.allowProjectReview : true,
     allowMode: ent ? ent.allowProjectMode : true,

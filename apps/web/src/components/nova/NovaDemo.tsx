@@ -2,7 +2,6 @@
 
 import { useEffect, useId, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Info } from "lucide-react";
 import { WorkHeader } from "@/components/layout/WorkHeader";
 import { ActionMenu } from "@/components/ui/ActionMenu";
 import { Modal, ModalCancelButton } from "@/components/ui/Modal";
@@ -159,10 +158,6 @@ export function NovaDemo({ status, oneClick: initialOneClick, guests: initialGue
         />
       </div>
       <div className="nv-demo-body">
-        <p className="nv-pos-note" role="note">
-          <Info size={14} aria-hidden="true" />
-          给没有账号的人体验系统：演示数据放在独立的演示组织里，和其他企业的数据隔离。
-        </p>
 
         {status.exists ? (
           <section className="nv-demo-card" aria-labelledby={`${baseId}-org`}>
@@ -190,7 +185,7 @@ export function NovaDemo({ status, oneClick: initialOneClick, guests: initialGue
                 </li>
               ))}
             </ul>
-            <p className="nv-demo-hint">重置会清空演示组织里的项目、产品、需求、Bug、发版和文档（包括体验账号新建和修改的内容），再按演示数据重建；体验账号保留。</p>
+            <p className="nv-demo-hint">重置会清空演示组织的全部数据再重建，体验账号保留。</p>
           </section>
         ) : (
           <section className="nv-demo-card nv-demo-empty" aria-labelledby={`${baseId}-empty`}>
@@ -206,7 +201,7 @@ export function NovaDemo({ status, oneClick: initialOneClick, guests: initialGue
           <div className="nv-demo-card-head">
             <div className="nv-demo-grow">
               <h2 id={`${baseId}-oc`}>登录页一键体验</h2>
-              <p className="nv-demo-sub">开启后登录页显示「以访客身份体验」，任何人点一下就能以只读身份进入演示组织，会话 12 小时。</p>
+              <p className="nv-demo-sub">登录页显示「以访客身份体验」，任何人可只读进入演示组织</p>
             </div>
             <label className="nv-switch">
               <input type="checkbox" checked={oneClick} disabled={!exists || busy === "oneclick"} aria-labelledby={`${baseId}-oc`} onChange={(e) => void toggleOneClick(e.target.checked)} />
@@ -246,7 +241,7 @@ export function NovaDemo({ status, oneClick: initialOneClick, guests: initialGue
                       <span className={`nv-tag ${g.kind === "editable" ? "is-info" : "is-neutral"}`}>{g.kind === "editable" ? "可编辑" : "只读"}</span>
                     </span>
                     <span role="cell">{g.kind === "editable" ? posName(g.position) : "—"}</span>
-                    <span role="cell">{fmtDate(g.expiresAt)}</span>
+                    <span role="cell" suppressHydrationWarning>{fmtDate(g.expiresAt)}</span>
                     <span role="cell" suppressHydrationWarning>
                       {when(g.lastUsedAt)}
                     </span>
@@ -270,19 +265,17 @@ export function NovaDemo({ status, oneClick: initialOneClick, guests: initialGue
               </div>
               </div>
             ) : (
-              <p className="nv-demo-hint nv-demo-pad">还没有体验账号。点右上角「新建体验账号」，把体验链接发给对方即可。</p>
+              <p className="nv-demo-hint nv-demo-pad">还没有体验账号</p>
             )}
           </section>
-        ) : (
-          <p className="nv-demo-hint">没有演示组织时，不能新建体验账号，也不能开启登录页一键体验。</p>
-        )}
+        ) : null}
       </div>
 
       <Modal open={open} onClose={() => setOpen(false)} title={link ? "体验链接" : "新建体验账号"} dirty={!link && Boolean(name)} busy={saving} panelClassName="nv-prod-modal nv-sm-modal">
         {link ? (
           <div className="nv-pform">
             <div className="nv-pform-body">
-              <p className="nv-demo-hint">把下面的体验链接发给对方，打开后点「进入体验」即可登录。链接只显示这一次，丢了可以在列表里「复制新链接」。</p>
+              <p className="nv-demo-hint">体验链接只显示这一次，丢了可以在列表里「复制新链接」。</p>
               <div className="nv-demo-link">
                 <input className="input" readOnly value={link.url} aria-label="体验链接" onFocus={(e) => e.currentTarget.select()} />
                 <button type="button" className="btn-primary nv-head-btn" onClick={() => void copy(link.url)}>

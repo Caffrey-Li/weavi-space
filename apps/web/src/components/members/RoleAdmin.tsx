@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ChevronDown, ChevronRight, Info, Lock, Pencil, Plus, RotateCcw, Trash2 } from "lucide-react";
+import { ChevronDown, ChevronRight, Lock, Pencil, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { WorkHeader } from "@/components/layout/WorkHeader";
 import { Modal, ModalCancelButton } from "@/components/ui/Modal";
 import { useConfirm } from "@/components/ui/Confirm";
@@ -303,16 +303,10 @@ export function RoleAdmin({ roles: initial, features, canEdit, createIn = [], en
         }
       />
       <div className="nv-page-body nv-perm">
-        <div className="info-banner tone-info" role="note">
-          <Info size={18} aria-hidden="true" className="info-banner-icon" />
-          <div className="min-w-0 flex-1">
-            <p className="info-banner-title">角色决定「能做什么」和「能看到哪些数据」</p>
-            <div className="info-banner-body">
-              岗位（产品经理、前端…）只表示人在项目中的职责，不影响权限，在「岗位管理」中维护。系统管理员始终拥有全部权限；页面仅控制入口显示，接口仍会逐一校验。
-              {canEdit ? (isSystemAdmin ? " 企业超管可以在这里新建本企业的角色，权限不超过你给企业定的上限。" : " 你可以新建和修改本企业的角色（标「本企业」），系统角色只读；能开的功能不超过系统超管给企业定的上限。") : " 当前为只读视图，只有系统超管和企业超管可以修改。"}
-            </div>
-          </div>
-        </div>
+        <p className="nv-perm-note" role="note">
+          岗位只表示职责，不影响权限；系统管理员始终拥有全部权限。
+          {canEdit ? (isSystemAdmin ? "" : " 系统角色只读，企业角色的权限不超过企业上限。") : " 当前为只读，只有系统超管和企业超管可以修改。"}
+        </p>
         {error ? (
           <div role="alert" className="banner-error">
             {error}

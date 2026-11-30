@@ -24,6 +24,8 @@ export async function loadProductList(session: SessionUser | null, { canManage, 
       nodes: { select: { type: true } },
       projects: { where: { status: { not: "space" }, deletedAt: null }, select: { id: true, name: true, iconUrl: true } },
       _count: { select: { requirements: { where: { archivedAt: null } } } },
+      intro: { select: { html: true } },
+      architectures: { select: { imageId: true }, orderBy: { createdAt: "asc" }, take: 1 },
     },
   });
   const [allProducts, owners] = await Promise.all([

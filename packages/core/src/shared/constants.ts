@@ -257,6 +257,14 @@ export const PROJECT_RESOURCE_PRESETS = [
   "UI设计",
 ] as const;
 
+/** 11-29 文档密级 */
+export const DOC_SECRET_LEVELS = [
+  { level: 1, code: "L1", label: "个人", hint: "能看到这个空间的人都能看" },
+  { level: 2, code: "L2", label: "组织", hint: "能看到这个空间的人都能看（默认）" },
+  { level: 3, code: "L3", label: "保密", hint: "只有创建人和有「查看保密文档」权限的人能看" },
+  { level: 4, code: "L4", label: "绝密", hint: "只有创建人和有「查看绝密文档」权限的人能看" },
+] as const;
+
 export const FEATURES = [
   { key: "users.manage", label: "账号管理" },
   { key: "project.edit", label: "编辑项目" },
@@ -269,6 +277,9 @@ export const FEATURES = [
   { key: "bugs.delete", label: "删除 Bug" },
   { key: "leadership.view", label: "查看进展总览" },
   { key: "docs.edit", label: "编辑文档" },
+  // 11-29 文档密级：L3 保密、L4 绝密只有创建人和有这两项权限的人能看（管理员、管理者默认有）
+  { key: "docs.secret", label: "查看保密文档（L3）" },
+  { key: "docs.topsecret", label: "查看绝密文档（L4）" },
   { key: "products.manage", label: "维护产品结构" },
 ] as const;
 

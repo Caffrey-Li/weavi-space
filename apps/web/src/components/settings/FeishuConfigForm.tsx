@@ -54,8 +54,11 @@ export function FeishuConfigForm() {
   }, []);
 
   const saved = view?.source === "page";
+  // 没改动时「校验并保存」置灰（11-29 与其他设置页统一）
+  const dirty = Boolean(appId.trim() || appSecret.trim()) || (view !== null && (redirectUri !== view.redirectUri || autoCreate !== view.autoCreate));
   async function submit(e: FormEvent) {
     e.preventDefault();
+    if (busy || !dirty) return;
     setError("");
     if (!saved && (!appId.trim() || !appSecret.trim())) {
       setError("请填写 App ID 和 App Secret");
@@ -203,7 +206,7 @@ export function FeishuConfigForm() {
             </p>
           ) : null}
           <div style={{ display: "flex", gap: 8 }}>
-            <button type="submit" className="btn-primary" disabled={busy} aria-busy={busy || undefined}>
+            <button type="submit" className="btn-primary" disabled={busy || !dirty} aria-busy={busy || undefined}>
               {busy ? "正在校验…" : "校验并保存"}
             </button>
             {saved ? (

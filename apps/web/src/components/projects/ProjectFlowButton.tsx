@@ -6,10 +6,10 @@ import { Workflow } from "lucide-react";
 import { Modal, ModalCancelButton } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/Toast";
 import { REQ_STATUS, STAGE_GROUP_LABEL } from "@/lib/constants";
-import { FLOW_MODES, GATE_DEFS, GATE_STAGES, flowStatusLabel, type FlowMode, type GateKey } from "@pm-collab/core/shared/flow-config-shared";
+import { DEFAULT_MODE_OPTIONS, FLOW_MODES, GATE_DEFS, GATE_STAGES, flowStatusLabel, modeSummary, type FlowMode, type GateKey, type ModeOptions } from "@pm-collab/core/shared/flow-config-shared";
 
 type Data = {
-  inherited: { hidden: string[]; labels: Record<string, string>; reviewRequired: boolean; mode: FlowMode; designStage: boolean; gates: GateKey[]; reviewerRoles?: string[] };
+  inherited: { hidden: string[]; labels: Record<string, string>; reviewRequired: boolean; mode: FlowMode; designStage: boolean; gates: GateKey[]; reviewerRoles?: string[]; modeOptions?: ModeOptions };
   reviewers?: { id: string; name: string }[];
   members?: { id: string; name: string; position: string | null }[];
   allowStages: boolean;
@@ -146,7 +146,7 @@ export function ProjectFlowButton({ projectId, className = "btn-secondary nv-sec
                     企业统一为「{FLOW_MODES.find((m) => m.key === data.inherited.mode)?.label}」，设计环节{data.inherited.designStage ? "启用" : "不启用"}，项目不能单独修改。
                   </p>
                 )}
-                <p className="nv-set-hint">Scrum 迭代：项目多一个「迭代」标签，看板默认只看当前迭代。</p>
+                <p className="nv-set-hint">「{FLOW_MODES.find((m) => m.key === (mode || data.inherited.mode))?.label}」：{modeSummary(mode || data.inherited.mode, data.inherited.modeOptions || DEFAULT_MODE_OPTIONS, labels)}（这些细项由企业在「设置 · 研发流程」里统一配置）。</p>
               </section>
               <section aria-labelledby="pf-gates" className="space-y-2">
                 <h3 id="pf-gates" className="text-sm font-medium text-nv-text-primary">关卡</h3>

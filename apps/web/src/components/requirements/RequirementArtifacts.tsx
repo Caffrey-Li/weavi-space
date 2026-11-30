@@ -47,7 +47,7 @@ export function RequirementArtifacts({ id, data, childCount, docManager }: { id:
     <section className="nv-art" id="rq-artifacts" aria-labelledby="rq-art-title">
       <div className="nv-ra-head">
         <h2 id="rq-art-title">
-          资料<span className="nv-count">{items.length}</span>
+          全部资料<span className="nv-count">{items.length}</span>
         </h2>
         <span className="nv-ra-ready" aria-label="资料齐全度">
           {COMPLETENESS_KINDS.map((k) => {

@@ -7,7 +7,7 @@ import { REQ_BOARD_COLUMNS, REQ_STATUS_OPTIONS } from "@/lib/constants";
  * 研发流程（Figma 52 阶段管理 + T41 企业 / 项目流程）：布局下发本人企业的流程（停用状态、显示名称）
  * 和与之不同的项目；看板列 / 状态菜单 / 状态抽屉 / 状态标签统一从这里取。传 projectId 时按该项目。
  */
-type FlowInfo = { hidden: string[]; labels: Record<string, string>; reviewRequired?: boolean; mode?: "kanban" | "scrum" | "phase"; designStage?: boolean; gates?: string[] };
+type FlowInfo = { hidden: string[]; labels: Record<string, string>; reviewRequired?: boolean; mode?: "kanban" | "scrum" | "phase"; designStage?: boolean; gates?: string[]; wip?: Record<string, number> };
 export type ClientFlows = {
   base: FlowInfo;
   projects: Record<string, FlowInfo>;
@@ -23,6 +23,13 @@ export function ReqStagesProvider({ flows, children }: { flows?: ClientFlows; ch
 export function useFlowMode(projectId?: string | null) {
   const f = useContext(Ctx);
   return (projectId && f.projects[projectId]?.mode) || f.base.mode || "kanban";
+}
+
+/** 看板模式的在制品上限（11-29，状态 key → 条数；没设 = 空对象） */
+export function useWipLimits(projectId?: string | null): Record<string, number> {
+  const f = useContext(Ctx);
+  const x = projectId ? f.projects[projectId] || f.base : f.base;
+  return (x.mode || "kanban") === "kanban" ? x.wip || {} : {};
 }
 
 /** 停用的状态（projectId 为空 = 本人企业的默认流程） */

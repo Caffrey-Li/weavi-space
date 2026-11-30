@@ -1,15 +1,20 @@
 "use client";
 
+import { skillBrief } from "./SkillsPanel";
 import { useCallback, useEffect, useId, useState } from "react";
-import { Plus } from "lucide-react";
+import { BookOpen, FileText, FlaskConical, Plus, Sparkles, type LucideIcon } from "lucide-react";
 import { Modal, ModalCancelButton } from "@/components/ui/Modal";
 import { useConfirm } from "@/components/ui/Confirm";
 import { useToast } from "@/components/ui/Toast";
 import { SkillFilesInput, type SkillFile } from "./SkillFilesInput";
 
-type Row = { id: string; name: string; description: string; content: string; files: SkillFile[]; overrides: string | null; overrideMode: string | null; updatedAt: string; editor: string };
-type View = { scopes: { id: string; name: string }[]; scope: string; builtin: { key: string; name: string; description: string }[]; skills: Row[] };
-type Form = { id?: string; kind: "new" | "custom"; overrides: string; overrideMode: "append" | "replace"; name: string; description: string; content: string; files: SkillFile[] };
+type Row = { id: string; name: string; description: string; content: string; files: SkillFile[]; overrides: string | null; overrideMode: string | null; category: string; updatedAt: string; editor: string };
+type Cat = { key: string; title: string; where: string };
+type View = { scopes: { id: string; name: string }[]; scope: string; builtin: { key: string; name: string; description: string; category: string }[]; categories: Cat[]; skills: Row[] };
+type Form = { id?: string; kind: "new" | "custom"; overrides: string; overrideMode: "append" | "replace"; category: string; name: string; description: string; content: string; files: SkillFile[] };
+
+/** 分类卡片的图标：和使用节点对应（需求分析与 PRD / 测试 / 文档空间 / 其他） */
+const CAT_ICONS: Record<string, LucideIcon> = { prd: FileText, test: FlaskConical, docs: BookOpen, other: Sparkles };
 
 const day = (iso: string) => {
   const d = new Date(iso);
@@ -17,7 +22,9 @@ const day = (iso: string) => {
 };
 
 /**
- * T35 企业 skill 管理：上半部分是内置能力的定制情况（补充企业要求 / 整份替换），下半部分是企业新增的 skill。
+ * T35 企业 skill 管理：内置能力的定制（补充企业要求 / 整份替换）和企业新增的 skill。
+ * 11-29 按使用节点分类（和个人能力一致：需求分析与 PRD / 测试 / 文档空间 / 其他），每类里先列内置能力，再列本企业新增的；新增时选分类。
+ * 11-30（九）每个分类显示为一张卡片：卡片头 = 图标、分类名、数量、用在哪里、「新增 skill」；卡片内逐行列出该类的内置能力和企业 skill，行间单线。
  * 系统超管可以切换企业；企业超管只管本企业。
  */
 export function EnterpriseSkillsPanel() {
@@ -46,13 +53,17 @@ export function EnterpriseSkillsPanel() {
 
   const edit = (r: Row) => {
     setFormError("");
-    setForm({ id: r.id, kind: r.overrides ? "custom" : "new", overrides: r.overrides || "", overrideMode: r.overrideMode === "replace" ? "replace" : "append", name: r.name, description: r.description, content: r.content, files: r.files });
+    setForm({ id: r.id, kind: r.overrides ? "custom" : "new", overrides: r.overrides || "", overrideMode: r.overrideMode === "replace" ? "replace" : "append", category: r.category || "other", name: r.name, description: r.description, content: r.content, files: r.files });
   };
   const customize = (key: string) => {
     const hit = custom.get(key);
     if (hit) return edit(hit);
     setFormError("");
-    setForm({ kind: "custom", overrides: key, overrideMode: "append", name: "", description: "", content: "", files: [] });
+    setForm({ kind: "custom", overrides: key, overrideMode: "append", category: "", name: "", description: "", content: "", files: [] });
+  };
+  const addNew = (category: string) => {
+    setFormError("");
+    setForm({ kind: "new", overrides: "", overrideMode: "append", category, name: "", description: "", content: "", files: [] });
   };
 
   async function save() {
@@ -62,7 +73,7 @@ export function EnterpriseSkillsPanel() {
     const r = await fetch("/api/system/skills", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ scope: view.scope, id: form.id, name: form.name, description: form.description, content: form.content, files: form.files, overrides: form.kind === "custom" ? form.overrides : null, overrideMode: form.overrideMode }),
+      body: JSON.stringify({ scope: view.scope, id: form.id, name: form.name, description: form.description, content: form.content, files: form.files, overrides: form.kind === "custom" ? form.overrides : null, overrideMode: form.overrideMode, category: form.category }),
     });
     const d = await r.json().catch(() => ({}));
     setBusy(false);
@@ -99,72 +110,85 @@ export function EnterpriseSkillsPanel() {
         </label>
       ) : null}
 
-      <section className="nv-itr-card nv-ai-card" aria-labelledby={`${id}-b`}>
-        <div className="nv-itr-head">
-          <div className="min-w-0 flex-1">
-            <p className="nv-itr-title" id={`${id}-b`}>
-              定制内置能力
-            </p>
-            <p className="nv-itr-sub">「补充要求」会在内置说明后追加企业的规范（如必填章节、评审口径）；「替换」会整份换成企业自己的模板。</p>
-          </div>
-        </div>
-        <ul className="nv-eskill-list">
-          {view.builtin.map((b) => {
-            const c = custom.get(b.key);
-            return (
-              <li key={b.key} className="nv-eskill-item">
-                <div>
-                  <b>{b.name}</b> {c ? <span className="nv-tag is-info">{c.overrideMode === "replace" ? "已替换" : "已补充要求"}</span> : null}
-                  <p>{c ? `${c.editor} · ${day(c.updatedAt)} 更新${c.files.length ? ` · ${c.files.length} 个参考文件` : ""}` : b.description}</p>
+      <ul className="nv-skcards" aria-label="企业 skill 分类">
+        {view.categories.map((cat) => {
+          const builtins = view.builtin.filter((b) => b.category === cat.key);
+          const mine = added.filter((r) => (r.category || "other") === cat.key);
+          const customized = builtins.filter((b) => custom.has(b.key)).length;
+          const Icon = CAT_ICONS[cat.key] || Sparkles;
+          const stats = [builtins.length ? `内置 ${builtins.length}` : "", mine.length ? `企业 ${mine.length}` : "", customized ? `已定制 ${customized}` : ""].filter(Boolean);
+          return (
+            <li key={cat.key} className="nv-skcard" aria-labelledby={`${id}-${cat.key}`}>
+              <div className="nv-skcard-head">
+                <span className="nv-skcard-icon" aria-hidden="true">
+                  <Icon size={18} />
+                </span>
+                <div className="nv-skcard-title">
+                  <div className="nv-skcard-name">
+                    <b id={`${id}-${cat.key}`}>{cat.title}</b>
+                    {stats.length ? <span className="nv-skcard-stats">{stats.join(" · ")}</span> : null}
+                  </div>
+                  <p title={cat.where}>{cat.where}</p>
                 </div>
-                <button type="button" className="btn-secondary nv-head-btn" onClick={() => customize(b.key)}>
-                  {c ? "修改" : "定制"}
+                <button type="button" className="btn-secondary nv-head-btn" onClick={() => addNew(cat.key)}>
+                  <Plus size={14} aria-hidden="true" />
+                  新增 skill
                 </button>
-                {c ? (
-                  <button type="button" className="btn-ghost nv-head-btn" onClick={() => void remove(c)}>
-                    取消定制
-                  </button>
-                ) : null}
-              </li>
-            );
-          })}
-        </ul>
-      </section>
-
-      <section className="nv-itr-card nv-ai-card" aria-labelledby={`${id}-n`}>
-        <div className="nv-itr-head">
-          <div className="min-w-0 flex-1">
-            <p className="nv-itr-title" id={`${id}-n`}>
-              企业新增 <span className="section-count">{added.length}</span>
-            </p>
-            <p className="nv-itr-sub">本企业所有人在个人能力、需求交付（生成 PRD、测试用例、测试报告时可选）和 MCP 里都能用。</p>
-          </div>
-          <button type="button" className="btn-primary nv-head-btn" onClick={() => { setFormError(""); setForm({ kind: "new", overrides: "", overrideMode: "append", name: "", description: "", content: "", files: [] }); }}>
-            <Plus size={14} aria-hidden="true" />
-            新增企业 skill
-          </button>
-        </div>
-        {added.length ? (
-          <ul className="nv-eskill-list">
-            {added.map((r) => (
-              <li key={r.id} className="nv-eskill-item">
-                <div>
-                  <b>{r.name}</b>
-                  <p>{[r.description, `${r.editor} · ${day(r.updatedAt)} 更新`, r.files.length ? `${r.files.length} 个参考文件` : ""].filter(Boolean).join(" · ")}</p>
-                </div>
-                <button type="button" className="btn-secondary nv-head-btn" onClick={() => edit(r)}>
-                  修改
-                </button>
-                <button type="button" className="btn-ghost nv-head-btn" onClick={() => void remove(r)}>
-                  删除
-                </button>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="nv-set-hint">还没有企业 skill。可以把企业的 PRD 模板、评审清单、测试报告格式写成 SKILL.md 上传。</p>
-        )}
-      </section>
+              </div>
+              {builtins.length || mine.length ? (
+                <ul className="nv-skcard-list">
+                  {builtins.map((b) => {
+                    const c = custom.get(b.key);
+                    return (
+                      <li key={b.key} className="nv-skcard-item">
+                        <div className="nv-skcard-text">
+                          <div className="nv-skcard-line">
+                            <b>{b.name}</b>
+                            <span className="nv-tag is-neutral">内置</span>
+                            {c ? <span className="nv-tag is-info">{c.overrideMode === "replace" ? "已替换" : "已补充要求"}</span> : null}
+                          </div>
+                          <p>{c ? `${c.editor} · ${day(c.updatedAt)} 更新${c.files.length ? ` · ${c.files.length} 个参考文件` : ""}` : skillBrief(b.description)}</p>
+                        </div>
+                        <div className="nv-skcard-ops">
+                          {c ? (
+                            <button type="button" className="btn-ghost nv-head-btn" onClick={() => void remove(c)}>
+                              取消定制
+                            </button>
+                          ) : null}
+                          <button type="button" className="btn-secondary nv-head-btn" onClick={() => customize(b.key)}>
+                            {c ? "修改" : "定制"}
+                          </button>
+                        </div>
+                      </li>
+                    );
+                  })}
+                  {mine.map((r) => (
+                    <li key={r.id} className="nv-skcard-item">
+                      <div className="nv-skcard-text">
+                        <div className="nv-skcard-line">
+                          <b>{r.name}</b>
+                          <span className="nv-tag is-info">企业</span>
+                        </div>
+                        <p>{[r.description ? skillBrief(r.description) : "", `${r.editor} · ${day(r.updatedAt)} 更新`, r.files.length ? `${r.files.length} 个参考文件` : ""].filter(Boolean).join(" · ")}</p>
+                      </div>
+                      <div className="nv-skcard-ops">
+                        <button type="button" className="btn-ghost nv-head-btn is-danger" onClick={() => void remove(r)}>
+                          删除
+                        </button>
+                        <button type="button" className="btn-secondary nv-head-btn" onClick={() => edit(r)}>
+                          修改
+                        </button>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="nv-skcard-empty">还没有这一类的 skill</p>
+              )}
+            </li>
+          );
+        })}
+      </ul>
 
       <Modal open={Boolean(form)} onClose={() => setForm(null)} title={form?.kind === "custom" ? `定制内置能力 · ${builtinName(form.overrides)}` : form?.id ? "修改企业 skill" : "新增企业 skill"} busy={busy} dirty={Boolean(form?.content)} wide>
         {form ? (
@@ -184,6 +208,17 @@ export function EnterpriseSkillsPanel() {
                   </select>
                 </label>
               ) : (
+                <>
+                <label className="nv-pfield" htmlFor={`${id}-cat`}>
+                  <span className="nv-pfield-label">分类</span>
+                  <select id={`${id}-cat`} className="input" value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })}>
+                    {view?.categories.map((c) => (
+                      <option key={c.key} value={c.key}>
+                        {c.title}
+                      </option>
+                    ))}
+                  </select>
+                </label>
                 <div className="nv-set-grid">
                   <label className="nv-pfield" htmlFor={`${id}-name`}>
                     <span className="nv-pfield-label">名称</span>
@@ -194,6 +229,7 @@ export function EnterpriseSkillsPanel() {
                     <input id={`${id}-desc`} className="input" value={form.description} maxLength={300} placeholder="不填就读 SKILL.md 的 description" onChange={(e) => setForm({ ...form, description: e.target.value })} />
                   </label>
                 </div>
+                </>
               )}
               <label className="nv-pfield" htmlFor={`${id}-c`}>
                 <span className="nv-pfield-label">{form.kind === "custom" && form.overrideMode === "append" ? "企业补充要求" : "SKILL.md 内容"}</span>

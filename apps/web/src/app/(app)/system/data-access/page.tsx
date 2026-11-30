@@ -18,7 +18,7 @@ export default async function DataAccessPage() {
         <div className="nv-set nv-ftab">
           <header className="nv-set-title">
             <h1>数据开放</h1>
-            <p>成员可以用个人 API 令牌通过 MCP（给 Claude、Cursor 等 Agent）或开放接口取数，权限和数据范围始终不超过本人。这里决定本企业是否允许、令牌最多能拿哪些范围，并查看每次调用记录。</p>
+            <p>成员用个人 API 令牌（MCP / 开放接口）取数时的范围上限和调用记录；权限始终不超过本人。</p>
           </header>
           <DataAccessPanel />
         </div>

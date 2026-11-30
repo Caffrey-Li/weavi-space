@@ -14,6 +14,7 @@ export default async function DocEditPage(props: { params: Promise<{ id: string;
   if (!session) return null;
   const page = await loadEdit(params.pageId);
   if (!page || page.projectId !== params.id || page.deletedAt || page.archivedAt) notFound();
+  if (!(await (await import("@pm-collab/core/docs/secret")).canSeeSecret(session, page))) notFound();
   if (!(await canViewSpace(session, page.projectId)) || !(await canEditDocs(session, page.projectId))) {
     redirect(`/docs/${page.projectId}/pages/${page.id}`);
   }

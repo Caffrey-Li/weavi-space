@@ -5,6 +5,7 @@ import { can } from "../permissions";
 import { requirementVisible } from "../access";
 import { canViewSpace } from "../docs/docs-query";
 import { result } from "./result";
+import { nextArtifactVersion } from "./sections";
 import { UPLOAD_MAX_BYTES, cleanFileName, fileMatchesType, sniffImage } from "../shared/upload-guard";
 import {
   ARTIFACT_LABEL,
@@ -177,7 +178,7 @@ export async function createArtifact(session: SessionUser, id: string, body: Rec
     const url = cleanArtifactUrl(body.url);
     if (!url) return result({ error: "地址要以 http:// 或 https:// 开头" }, { status: 400 });
     const title = cleanText(body.title, 120) || titleFromUrl(url) || linkSite(url);
-    const a = await prisma.requirementArtifact.create({ data: { workspaceId: e.r.workspaceId, requirementId: id, kind, source, title, url, note, shareToChildren: share, sortOrder: e.n, createdById: session.id } });
+    const a = await prisma.requirementArtifact.create({ data: { workspaceId: e.r.workspaceId, requirementId: id, kind, source, title, url, note, shareToChildren: share, sortOrder: e.n, createdById: session.id, version: await nextArtifactVersion(id, kind) } });
     await log(session.id, id, `添加${ARTIFACT_LABEL[kind]}「${title}」`);
     return result({ id: a.id });
   }
@@ -186,7 +187,7 @@ export async function createArtifact(session: SessionUser, id: string, body: Rec
   if (!p || !(await canViewSpace(session, p.projectId))) return result({ error: "文档不存在" }, { status: 404 });
   if (await prisma.requirementArtifact.findFirst({ where: { requirementId: id, docPageId: p.id } })) return result({ error: "这篇文档已经挂在资料里了" }, { status: 409 });
   const title = cleanText(body.title, 120) || p.title;
-  const a = await prisma.requirementArtifact.create({ data: { workspaceId: e.r.workspaceId, requirementId: id, kind, source, title, docPageId: p.id, note, shareToChildren: share, sortOrder: e.n, createdById: session.id } });
+  const a = await prisma.requirementArtifact.create({ data: { workspaceId: e.r.workspaceId, requirementId: id, kind, source, title, docPageId: p.id, note, shareToChildren: share, sortOrder: e.n, createdById: session.id, version: await nextArtifactVersion(id, kind) } });
   if (!(await prisma.docPageLink.findFirst({ where: { pageId: p.id, requirementId: id } }))) await prisma.docPageLink.create({ data: { pageId: p.id, requirementId: id, source: "manual" } });
   await log(session.id, id, `添加${ARTIFACT_LABEL[kind]}「${title}」`);
   return result({ id: a.id });
@@ -213,8 +214,9 @@ export async function uploadArtifact(session: SessionUser, id: string, form: For
   const title = cleanText(form.get("title"), 120) || name;
   const note = cleanText(form.get("note"), 40) || null;
   const share = form.get("shareToChildren") !== "false";
+  const version = await nextArtifactVersion(id, kind);
   const a = await prisma.$transaction(async (tx) => {
-    const art = await tx.requirementArtifact.create({ data: { workspaceId: e.r.workspaceId, requirementId: id, kind, source: "file", title, note, shareToChildren: share, sortOrder: e.n, createdById: session.id } });
+    const art = await tx.requirementArtifact.create({ data: { workspaceId: e.r.workspaceId, requirementId: id, kind, source: "file", title, note, shareToChildren: share, sortOrder: e.n, createdById: session.id, version } });
     const att = await tx.attachment.create({ data: { ownerType: "artifact", ownerId: art.id, name, mime, size: data.length, data, uploaderId: session.id }, select: { id: true } });
     return tx.requirementArtifact.update({ where: { id: art.id }, data: { attachmentId: att.id } });
   });

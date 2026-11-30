@@ -1,6 +1,6 @@
 "use client";
 
-import { useHiddenStatuses, useReqBoardColumns, useReqStatusOptions, useStatusOptionsFor } from "@/components/requirements/ReqStagesContext";
+import { useHiddenStatuses, useReqBoardColumns, useReqStatusOptions, useStatusOptionsFor, useWipLimits } from "@/components/requirements/ReqStagesContext";
 import { remapHiddenStatus } from "@/lib/req-stages-shared";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
@@ -208,7 +208,10 @@ function Column({
   create,
   dragFrom,
   onSelectAll,
+  limit,
 }: {
+  /** 看板模式的在制品上限（11-29） */
+  limit?: number;
   /** 列头「全选此列」 */
   onSelectAll?: () => void;
   id: string;
@@ -242,7 +245,9 @@ function Column({
       <header className="board-column-head">
         {V ? <V.Icon size={14} aria-hidden="true" /> : null}
         <span className="board-column-name">{label}</span>
-        <span className="board-column-count">{count}</span>
+        <span className={`board-column-count${limit && count >= limit ? " is-full" : ""}`} title={limit ? `在制品上限 ${limit} 条` : undefined}>
+          {limit ? `${count}/${limit}` : count}
+        </span>
         <span className="flex-1" />
         {onSelectAll && count ? (
           <button type="button" className="icon-button board-col-act" onClick={onSelectAll} aria-label={`全选「${label}」列的 ${count} 条需求`} title="全选此列">
@@ -294,6 +299,7 @@ export function RequirementBoard({
   // 启用中的阶段（Figma 52）：看板列、状态抽屉、批量移动菜单
   const COLUMNS = useReqBoardColumns(projectId);
   const hiddenStatuses = useHiddenStatuses(projectId);
+  const wip = useWipLimits(projectId || null);
   const statusOptions = useReqStatusOptions(projectId);
   const DOCK = useMemo(() => toDock(statusOptions), [statusOptions]);
   const [query, setQuery] = useState("");
@@ -728,6 +734,7 @@ export function RequirementBoard({
               id={col.key}
               label={col.label}
               count={counts[col.key] || 0}
+              limit={projectId ? wip[col.key] : undefined}
               flash={flashCol === col.key}
               collapsed={collapsedCols.has(col.key)}
               onToggle={() => toggleCol(col.key)}

@@ -16,9 +16,9 @@ export async function BoardView({ projectId = "", iteration }: { projectId?: str
   if (projectId && !project) notFound();
   const perms = await canMany(session, ["board.move", "requirements.create"] as const, projectId || undefined);
 
-  // T43 Scrum 模式：默认只看进行中的迭代，?iteration=all 看全部
+  // T43 Scrum 模式：默认只看进行中的迭代（企业可在研发流程里关掉），?iteration=all 看全部
   const flow = projectId && project ? await flowForProject(projectId) : null;
-  const active = flow?.mode === "scrum" ? await activeIteration(projectId) : null;
+  const active = flow?.mode === "scrum" && flow.modeOptions.scrum.boardCurrentOnly ? await activeIteration(projectId) : null;
   const only = active && iteration !== "all" ? active : null;
   const cards = await loadBoardCards(access, projects, projectId, only?.id);
 

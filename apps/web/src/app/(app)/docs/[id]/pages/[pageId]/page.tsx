@@ -23,10 +23,14 @@ import { DocRequirementBar, ExtractRequirementsButton } from "@/components/requi
 import { parseCasesBody } from "@pm-collab/core/shared/testcases";
 import { docGenActive } from "@pm-collab/core/skills/doc-gen";
 import { SkillLiveDoc } from "@/components/docs/SkillLiveDoc";
+import { DocSecretChip } from "@/components/docs/DocSecretChip";
+import { secretLevels } from "@pm-collab/core/docs/secret";
 
 /** 文档 · 页面阅读：面包屑 → 状态 / 关联 → 标题 → 作者信息 → 正文 → 关联需求与 Bug → 子页面；右侧本页目录 */
-export default async function DocReadPage(props: { params: Promise<{ id: string; pageId: string }> }) {
+export default async function DocReadPage(props: { params: Promise<{ id: string; pageId: string }>; searchParams?: Promise<{ delivery?: string }> }) {
   const params = await props.params;
+  // 11-29 从需求资料「生成测试用例 / 需求交付」进来时直接展开需求交付
+  const wantDelivery = (await props.searchParams)?.delivery === "1";
   const session = await getSession();
   if (!session) return null;
   const data = await pageRead(session, params.id, params.pageId);
@@ -37,6 +41,8 @@ export default async function DocReadPage(props: { params: Promise<{ id: string;
   for (const r of [...linkRefs, ...bodyRefs]) related.set(`${r.kind}:${r.id}`, r);
   const manual = page.links.filter((l) => l.source === "manual");
   const tag = docStatusTag(page.statusTag);
+  // 11-29 密级：能改的级别 = 自己看得到的级别（创建人四级都能设）
+  const secretAllowed = page.creatorId === session.id ? [1, 2, 3, 4] : await secretLevels(session, page.projectId);
   const contributors = Array.from(new Set(page.versions.map((v) => v.author?.name).filter(Boolean) as string[]));
   const lastEditor = page.updatedBy || page.creator;
   const hasDraft = page.draftBody != null && page.version > 0;
@@ -44,7 +50,7 @@ export default async function DocReadPage(props: { params: Promise<{ id: string;
   const delivery = page.kind === "board" ? null : await deliveryBrief(page.id);
   const owners = page.kind === "board" ? [] : await docRequirements(session, page.id);
   const showDelivery = page.kind !== "board" && (Boolean(delivery) || (canEdit && page.kind === "doc" && page.version > 0));
-  const panelDefault = delivery ? "open" : "closed";
+  const panelDefault = delivery || wantDelivery ? "open" : "closed";
   const cases = page.kind === "testcases" ? parseCasesBody(page.body) : [];
   const crumbs: WorkCrumb[] = [
     { label: page.project.name, href: `/docs/${page.projectId}`, project: { name: page.project.name, iconUrl: page.project.iconUrl } },
@@ -159,8 +165,9 @@ export default async function DocReadPage(props: { params: Promise<{ id: string;
             </div>
           ) : null}
 
-          {tag || manual.length ? (
+          {page.kind !== "testcases" ? (
             <div className="doc-meta-row">
+              <DocSecretChip pageId={page.id} level={page.secretLevel} canEdit={canEdit} allowed={secretAllowed} />
               {tag ? (
                 <span className={`doc-chip tone-${tag.tone}`}>
                   <span className="doc-dot" aria-hidden="true" />

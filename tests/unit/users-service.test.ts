@@ -8,6 +8,7 @@ vi.mock("@pm-collab/db/prisma", () => ({
       create: vi.fn(),
       update: vi.fn(),
       updateMany: vi.fn(),
+      count: vi.fn(),
       delete: vi.fn(),
     },
     organization: { findUnique: vi.fn() },
@@ -49,6 +50,7 @@ import { hashPassword, revokeUserSessions } from "@pm-collab/core/auth";
 import { validRole } from "@pm-collab/core/shared/roles";
 import { canAssignRole, userScope } from "@pm-collab/core/shared/admin-gate";
 import { canManageUser } from "@pm-collab/core/shared/org";
+import { enterpriseAdminIds } from "@pm-collab/core/shared/enterprise-admin";
 import { passwordProblem } from "@pm-collab/core/shared/password-policy";
 import { POST, PATCH as patchUser, DELETE } from "@pm-collab/core/users/root";
 import { PATCH as patchBatch } from "@pm-collab/core/users/batch";
@@ -198,5 +200,62 @@ describe("PATCH /api/users/batch 跨企业边界与非法输入不写", () => {
     const response = await patchBatch(admin, { ids: ["u1"] });
     expect(response).toEqual({ body: { error: "没有要调整的内容" }, init: { status: 400 } });
     expect(prisma.user.updateMany).not.toHaveBeenCalled();
+  });
+});
+
+describe("PATCH /api/users/batch 批量停用 / 启用（11-29）", () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    vi.mocked(userScope).mockResolvedValue(null);
+    vi.mocked(canManageUser).mockReturnValue(true);
+    vi.mocked(enterpriseAdminIds).mockResolvedValue([]);
+  });
+
+  it("选中自己不能停用，不写库", async () => {
+    vi.mocked(prisma.user.findMany).mockResolvedValue([{ id: "admin1", globalRole: "admin", orgId: null, isActive: true }] as never);
+    const r = await patchBatch(admin, { ids: ["admin1", "u2"], isActive: false });
+    expect(r).toEqual({ body: { error: "选中的成员里有你自己，不能停用自己的账号" }, init: { status: 400 } });
+    expect(prisma.user.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("企业超管不能批量停用", async () => {
+    vi.mocked(prisma.user.findMany).mockResolvedValue([{ id: "ea", globalRole: "manager", orgId: "e1", isActive: true }] as never);
+    vi.mocked(enterpriseAdminIds).mockResolvedValue(["ea"]);
+    const r = await patchBatch(admin, { ids: ["ea"], isActive: false });
+    expect(r.init).toEqual({ status: 400 });
+    expect(prisma.user.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("不能停用最后一个启用中的系统超管", async () => {
+    vi.mocked(prisma.user.findMany).mockResolvedValue([{ id: "a2", globalRole: "admin", orgId: null, isActive: true }] as never);
+    vi.mocked(prisma.user.count).mockResolvedValue(0);
+    const r = await patchBatch({ ...admin, id: "someone" }, { ids: ["a2"], isActive: false });
+    expect(r).toEqual({ body: { error: "至少要保留一个启用中的系统超管" }, init: { status: 400 } });
+    expect(prisma.user.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("不能和其他字段一起改", async () => {
+    vi.mocked(prisma.user.findMany).mockResolvedValue([{ id: "u1", globalRole: "member", orgId: "o1", isActive: true }] as never);
+    const r = await patchBatch(admin, { ids: ["u1"], isActive: false, globalRole: "guest" });
+    expect(r.init).toEqual({ status: 400 });
+    expect(prisma.user.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("只停用状态会变的人，作废他们的会话并返回人数", async () => {
+    vi.mocked(prisma.user.findMany).mockResolvedValue([
+      { id: "u1", globalRole: "member", orgId: "o1", isActive: true },
+      { id: "u2", globalRole: "member", orgId: "o1", isActive: false },
+    ] as never);
+    const r = await patchBatch(admin, { ids: ["u1", "u2"], isActive: false });
+    expect(r.body).toMatchObject({ ok: true, count: 1, skipped: 1 });
+    expect(prisma.user.updateMany).toHaveBeenCalledWith({ where: { id: { in: ["u1"] } }, data: { isActive: false } });
+    expect(revokeUserSessions).toHaveBeenCalledWith(["u1"]);
+  });
+
+  it("批量启用不作废会话", async () => {
+    vi.mocked(prisma.user.findMany).mockResolvedValue([{ id: "u2", globalRole: "member", orgId: "o1", isActive: false }] as never);
+    const r = await patchBatch(admin, { ids: ["u2"], isActive: true });
+    expect(r.body).toMatchObject({ ok: true, count: 1 });
+    expect(revokeUserSessions).not.toHaveBeenCalled();
   });
 });

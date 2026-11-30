@@ -2,7 +2,7 @@
 
 import { READ_SCOPES, SCOPE_LABEL, WRITE_SCOPES } from "@pm-collab/core/api-tokens/scopes";
 import { useCallback, useEffect, useId, useState } from "react";
-import { Check, ChevronLeft, Copy, Plus, X } from "lucide-react";
+import { Check, ChevronLeft, Copy, ExternalLink, Loader2, Plus, X } from "lucide-react";
 import { AGENT_PRESETS, mcpUrlOf, presetOf, type ConnState } from "@pm-collab/core/shared/agent-clients";
 import { ActionMenu } from "@/components/ui/ActionMenu";
 import { useToast } from "@/components/ui/Toast";
@@ -84,6 +84,7 @@ export function AgentConnections() {
   const [token, setToken] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [checks, setChecks] = useState<Check[] | null>(null);
+  const [method, setMethod] = useState(0);
   // T34：企业「数据开放」允许的范围（没读到前按全部）
   const [allowed, setAllowed] = useState<string[] | null>(null);
   const reads = READ.filter((s) => !allowed || allowed.includes(s));
@@ -100,20 +101,20 @@ export function AgentConnections() {
 
   const cur = view.mode === "setup" ? list?.find((c) => c.id === view.id) || null : null;
 
-  // 测试中每 2 秒刷新一次
-  const testing = cur?.state === "testing";
+  // 11-29：配置页上没连通就每 3 秒看一次：Agent 读到配置后会自动握手，页面随之变成「已连通」
+  const waiting = view.mode === "setup" && Boolean(cur) && cur?.state !== "verified" && cur?.state !== "token_invalid";
+  const cid = cur?.id;
   useEffect(() => {
-    if (!testing || !cur) return;
-    const cid = cur.id;
+    if (!waiting || !cid) return;
     const t = setInterval(async () => {
       const d = await fetch(`/api/me/agents/${cid}`, { cache: "no-store" }).then((r) => r.json()).catch(() => null);
       if (d?.connection) {
         setList((l) => (l || []).map((x) => (x.id === cid ? d.connection : x)));
         if (d.connection.state === "verified") toast.success("已连通");
       }
-    }, 2000);
+    }, 3000);
     return () => clearInterval(t);
-  }, [testing, cur, toast]);
+  }, [waiting, cid, toast]);
 
   function openNew() {
     setForm((f) => ({ ...f, name: `${presetOf(f.kind)?.label || "Agent"} · 我的电脑`, baseUrl: window.location.origin }));
@@ -145,7 +146,7 @@ export function AgentConnections() {
   }
 
   async function remove(c: Conn) {
-    if (!(await confirm({ title: `删除「${c.name}」？`, body: "它的令牌会立即吊销，这个 Agent 就不能再访问小围空间。", confirmLabel: "删除", tone: "danger" }))) return;
+    if (!(await confirm({ title: `删除「${c.name}」？`, body: "它的令牌会立即吊销，这个 Agent 就不能再访问本系统。", confirmLabel: "删除", tone: "danger" }))) return;
     const r = await fetch(`/api/me/agents/${c.id}`, { method: "DELETE" });
     if (!r.ok) return toast.error("删除失败");
     setList((l) => (l || []).filter((x) => x.id !== c.id));
@@ -179,7 +180,7 @@ export function AgentConnections() {
   const header = (
     <header className="nv-set-title">
       <h1>本机 Agent</h1>
-      <p>让你电脑上的 Agent 通过 MCP 使用小围空间：查改需求和 Bug、读文档、领「在我的电脑执行」的测试。每个 Agent 一张专用令牌，权限不超过你本人。</p>
+      <p>电脑上的 Agent（Claude Code、Cursor、Codex 等）通过 MCP 访问本系统：选好 Agent，复制一条命令或点一键添加就能用。每个 Agent 一张专用令牌，权限不超过你本人。</p>
     </header>
   );
 
@@ -214,16 +215,17 @@ export function AgentConnections() {
                     className="btn-secondary nv-head-btn"
                     onClick={() => {
                       setToken(null);
+                      setChecks(null);
+                      setMethod(0);
                       setView({ mode: "setup", id: c.id });
-                      void startTest(c);
                     }}
                   >
-                    {c.state === "verified" ? "再测一次" : "测试连接"}
+                    {c.state === "verified" ? "查看" : "继续配置"}
                   </button>
                   <ActionMenu
                     label={`${c.name} 的操作`}
                     items={[
-                      { label: "配置写法", onSelect: () => { setToken(null); setChecks(null); setView({ mode: "setup", id: c.id }); } },
+                      { label: "测试工具调用", onSelect: () => { setToken(null); setView({ mode: "setup", id: c.id }); void startTest(c); } },
                       { label: "换令牌", onSelect: () => void rotate(c) },
                       { label: "删除", tone: "danger", onSelect: () => void remove(c) },
                     ]}
@@ -232,19 +234,8 @@ export function AgentConnections() {
               ))}
             </ul>
           ) : (
-            <p className="nv-skills-empty">还没有接入 Agent。点「添加 Agent」，选你用的 Agent，按生成的配置写进去，再测试一下。</p>
+            <p className="nv-skills-empty">还没有接入 Agent</p>
           )}
-        </section>
-        <section className="nv-itr-card" aria-labelledby={`${id}-which`}>
-          <div className="nv-skills-head">
-            <h2 id={`${id}-which`}>支持哪些 Agent</h2>
-            <p>只要支持 MCP 就能接：能填 HTTP 地址和请求头的直接接；只支持本地命令的用 mcp-remote 转一下。ChatGPT、Grok 这类在厂商服务器上运行的，要等系统有公网 https 地址。写法按各家公开文档整理，以测试结果为准。</p>
-          </div>
-          <div className="nv-agents-chips">
-            {AGENT_PRESETS.map((p) => (
-              <span key={p.key}>{p.label}</span>
-            ))}
-          </div>
         </section>
       </div>
     );
@@ -253,11 +244,20 @@ export function AgentConnections() {
   const kind = view.mode === "new" ? form.kind : cur?.kind || "generic_http";
   const preset = presetOf(kind) || AGENT_PRESETS[0];
   const base = view.mode === "new" ? form.baseUrl : cur?.baseUrl || "";
-  const snippet = preset.build(mcpUrlOf(base || "http://localhost:3100"), token || "<你的令牌>");
+  const mcpUrl = mcpUrlOf(base || "http://localhost:3100");
+  const tok = token || "<你的令牌>";
+  const m = preset.methods[Math.min(method, preset.methods.length - 1)];
+  const snippet = m.build(mcpUrl, tok);
+  const back = () => { setView({ mode: "list" }); setToken(null); setChecks(null); void load(); };
+  const pick = (key: string) => {
+    setMethod(0);
+    if (view.mode === "new") setForm((f) => ({ ...f, kind: key, name: f.name.endsWith("· 我的电脑") ? `${presetOf(key)?.label} · 我的电脑` : f.name }));
+    else if (cur) void savePatch(cur, { kind: key });
+  };
 
   return (
     <div className="nv-set nv-ftab nv-skills nv-agents">
-      <button type="button" className="nv-agents-back" onClick={() => { setView({ mode: "list" }); setToken(null); setChecks(null); void load(); }}>
+      <button type="button" className="nv-agents-back" onClick={back}>
         <ChevronLeft size={14} aria-hidden="true" />
         本机 Agent
       </button>
@@ -266,51 +266,52 @@ export function AgentConnections() {
         <div className="nv-skills-head">
           <h2 id={`${id}-s1`}>1 选择 Agent</h2>
         </div>
-        <div className="nv-agents-kinds" role="radiogroup" aria-label="Agent">
+        <div className={`nv-agents-kinds${view.mode === "new" ? " is-tiles" : ""}`} role="radiogroup" aria-label="Agent">
           {AGENT_PRESETS.map((p) => (
-            <button
-              key={p.key}
-              type="button"
-              role="radio"
-              aria-checked={p.key === kind}
-              onClick={() => {
-                if (view.mode === "new") setForm((f) => ({ ...f, kind: p.key, name: f.name.endsWith("· 我的电脑") ? `${p.label} · 我的电脑` : f.name }));
-                else if (cur) void savePatch(cur, { kind: p.key });
-              }}
-            >
-              {p.label}
+            <button key={p.key} type="button" role="radio" aria-checked={p.key === preset.key} onClick={() => pick(p.key)}>
+              {view.mode === "new" ? (
+                <>
+                  <b>{p.label}</b>
+                  <small>{p.brief}</small>
+                </>
+              ) : (
+                p.label
+              )}
             </button>
           ))}
         </div>
         {view.mode === "new" ? (
           <div className="nv-set-form">
-            <div className="nv-set-grid">
-              <label className="nv-set-field" htmlFor={`${id}-n`}>
-                名称
-                <input id={`${id}-n`} className="input" value={form.name} maxLength={60} onChange={(e) => setForm({ ...form, name: e.target.value })} />
-              </label>
-              <label className="nv-set-field" htmlFor={`${id}-u`}>
-                系统地址
-                <input id={`${id}-u`} className="input" value={form.baseUrl} maxLength={200} onChange={(e) => setForm({ ...form, baseUrl: e.target.value })} />
-                <small>Agent 从你电脑访问这个地址；默认是你现在打开的地址</small>
-              </label>
-            </div>
-            <div className="nv-set-field">
-              权限（不超过你本人的权限）
-              <div className="nv-agents-perms">
-                <label>
-                  <input type="checkbox" checked={reads.length > 0 && reads.every((s) => form.scopes.includes(s))} disabled={!reads.length} onChange={(e) => setForm({ ...form, scopes: e.target.checked ? Array.from(new Set([...form.scopes, ...reads])) : form.scopes.filter((s) => !READ.includes(s)) })} />
-                  读取全部（{reads.map((s) => SCOPE_LABEL[s as keyof typeof SCOPE_LABEL].replace(/^读 ?/, "")).join("、") || "企业没有开放读取范围"}）
+            <details className="nv-agents-more">
+              <summary>
+                高级设置 <span>{form.name} · 地址 {form.baseUrl} · {form.scopes.filter((s) => !allowed || allowed.includes(s)).length} 项权限 · {form.days} 天</span>
+              </summary>
+              <div className="nv-set-grid">
+                <label className="nv-set-field" htmlFor={`${id}-n`}>
+                  名称
+                  <input id={`${id}-n`} className="input" value={form.name} maxLength={60} onChange={(e) => setForm({ ...form, name: e.target.value })} />
                 </label>
-                {writes.map((w) => (
-                  <label key={w.key}>
-                    <input type="checkbox" checked={form.scopes.includes(w.key)} onChange={(e) => setForm({ ...form, scopes: e.target.checked ? [...form.scopes, w.key] : form.scopes.filter((s) => s !== w.key) })} />
-                    {w.label}
-                  </label>
-                ))}
+                <label className="nv-set-field" htmlFor={`${id}-u`}>
+                  系统地址
+                  <input id={`${id}-u`} className="input" value={form.baseUrl} maxLength={200} onChange={(e) => setForm({ ...form, baseUrl: e.target.value })} />
+                  <small>Agent 从你电脑访问这个地址；默认是你现在打开的地址</small>
+                </label>
               </div>
-            </div>
-            <div className="nv-agents-row">
+              <div className="nv-set-field">
+                权限（不超过你本人的权限，没有的会自动去掉）
+                <div className="nv-agents-perms">
+                  <label>
+                    <input type="checkbox" checked={reads.length > 0 && reads.every((s) => form.scopes.includes(s))} disabled={!reads.length} onChange={(e) => setForm({ ...form, scopes: e.target.checked ? Array.from(new Set([...form.scopes, ...reads])) : form.scopes.filter((s) => !READ.includes(s)) })} />
+                    读取全部（{reads.map((s) => SCOPE_LABEL[s as keyof typeof SCOPE_LABEL].replace(/^读 ?/, "")).join("、") || "企业没有开放读取范围"}）
+                  </label>
+                  {writes.map((w) => (
+                    <label key={w.key}>
+                      <input type="checkbox" checked={form.scopes.includes(w.key)} onChange={(e) => setForm({ ...form, scopes: e.target.checked ? [...form.scopes, w.key] : form.scopes.filter((s) => s !== w.key) })} />
+                      {w.label}
+                    </label>
+                  ))}
+                </div>
+              </div>
               <label className="nv-agents-days" htmlFor={`${id}-d`}>
                 令牌有效期
                 <select id={`${id}-d`} className="input" value={form.days} onChange={(e) => setForm({ ...form, days: Number(e.target.value) })}>
@@ -321,8 +322,11 @@ export function AgentConnections() {
                   ))}
                 </select>
               </label>
+            </details>
+            <div className="nv-agents-row">
+              <span className="nv-agents-note">生成后给出 {preset.label} 的{preset.install ? "一键添加按钮和" : ""}配置，令牌已经填好</span>
               <button type="button" className="btn-primary nv-head-btn" disabled={busy || !form.scopes.length || !form.name.trim()} onClick={() => void create()}>
-                生成配置
+                {busy ? "生成中…" : `生成 ${preset.label} 配置`}
               </button>
             </div>
           </div>
@@ -331,12 +335,6 @@ export function AgentConnections() {
             <div>
               <dt>名称</dt>
               <dd>{cur.name}</dd>
-            </div>
-            <div>
-              <dt>系统地址</dt>
-              <dd>
-                <code>{cur.baseUrl}</code>
-              </dd>
             </div>
             <div>
               <dt>令牌</dt>
@@ -353,22 +351,42 @@ export function AgentConnections() {
           <section className="nv-itr-card" aria-labelledby={`${id}-s2`}>
             <div className="nv-agents-head">
               <div className="nv-skills-head">
-                <h2 id={`${id}-s2`}>2 写进 {preset.label} 的配置</h2>
-                <p>
-                  {preset.where}。{token ? "令牌只显示这一次，离开页面后看不到。" : "令牌不再显示：配置里已经有令牌就不用改；要重新配置请点「换令牌」。"}
-                </p>
+                <h2 id={`${id}-s2`}>2 添加到 {preset.label}</h2>
+                <p>{token ? "下面的配置已经填好地址和令牌。令牌只显示这一次，离开页面后看不到。" : "令牌不再显示：Agent 里已经配好就不用改；要重新配置请点「换令牌」。"}</p>
               </div>
-              {token ? (
-                <CopyBtn text={snippet} />
-              ) : (
+              {token ? null : (
                 <button type="button" className="btn-secondary nv-head-btn" onClick={() => void rotate(cur)}>
                   换令牌
                 </button>
               )}
             </div>
-            <pre className="nv-agents-code">
-              <code>{snippet}</code>
-            </pre>
+            {token && preset.install ? (
+              <div className="nv-agents-install">
+                <a className="btn-primary nv-head-btn" href={preset.install.build(mcpUrl, token)}>
+                  <ExternalLink size={14} aria-hidden="true" />
+                  {preset.install.title}
+                </a>
+                <span>{preset.install.where}；打不开时用下面的写法。</span>
+              </div>
+            ) : null}
+            {preset.methods.length > 1 ? (
+              <div className="nv-agents-methods" role="tablist" aria-label="写法">
+                {preset.methods.map((x, i) => (
+                  <button key={x.title} type="button" role="tab" aria-selected={x === m} onClick={() => setMethod(i)}>
+                    {x.title}
+                  </button>
+                ))}
+              </div>
+            ) : null}
+            <div className="nv-agents-snippet">
+              <div>
+                <span>{m.where}</span>
+                {token ? <CopyBtn text={snippet} /> : null}
+              </div>
+              <pre className="nv-agents-code">
+                <code>{snippet}</code>
+              </pre>
+            </div>
             {preset.tips.length ? (
               <ul className="nv-agents-tips">
                 {preset.tips.map((t) => (
@@ -376,66 +394,82 @@ export function AgentConnections() {
                 ))}
               </ul>
             ) : null}
+            <dl className="nv-agents-conn" aria-label="连接信息">
+              <div>
+                <dt>MCP 地址</dt>
+                <dd>
+                  <code>{mcpUrl}</code>
+                  <CopyBtn text={mcpUrl} />
+                </dd>
+              </div>
+              <div>
+                <dt>请求头</dt>
+                <dd>
+                  <code>Authorization: Bearer {token || "（令牌只在生成时显示）"}</code>
+                  {token ? <CopyBtn text={`Bearer ${token}`} label="复制值" /> : null}
+                </dd>
+              </div>
+            </dl>
           </section>
 
           <section className="nv-itr-card" aria-labelledby={`${id}-s3`}>
             <div className="nv-agents-head">
               <div className="nv-skills-head">
-                <h2 id={`${id}-s3`}>3 测试连接</h2>
-                <p>系统先检查令牌、权限和地址；再请你在 {preset.label} 里发一句话，它真的调到小围空间才算通过。</p>
+                <h2 id={`${id}-s3`}>3 确认连通</h2>
+                <p>配置好后重开 {preset.label}，它会自动连上本系统，这里随之显示「已连通」。也可以发一句测试指令，确认工具真的能调用。</p>
               </div>
-              <button type="button" className="btn-primary nv-head-btn" onClick={() => void startTest(cur)}>
-                {cur.state === "testing" ? "重新测试" : "开始测试"}
+              <button type="button" className="btn-secondary nv-head-btn" onClick={() => void startTest(cur)}>
+                {cur.state === "testing" ? "重新测试" : "发测试指令"}
               </button>
             </div>
-            {checks || cur.testPrompt || cur.state === "verified" || cur.state === "failed" ? (
-              <div className="nv-agents-test">
-                {(checks || []).map((c) => (
-                  <p key={c.label} className={c.ok ? "is-ok" : "is-bad"}>
-                    {c.ok ? <Check size={14} aria-hidden="true" /> : <X size={14} aria-hidden="true" />}
-                    {c.label}
-                  </p>
-                ))}
-                {cur.testPrompt ? (
-                  <div className="nv-agents-say">
-                    <span>在 {preset.label} 里发这句话：</span>
-                    <div>
-                      <code>{cur.testPrompt}</code>
-                      <CopyBtn text={cur.testPrompt} />
-                    </div>
-                    <p className="nv-agents-wait" role="status">
-                      还在等 {preset.label} 调用（{cur.testExpiresAt ? `${fmt(cur.testExpiresAt)} 前有效` : "15 分钟内有效"}）。常见原因：配置没保存或没重启 Agent、地址从你电脑打不开、令牌复制不全。
-                    </p>
+            <div className="nv-agents-test">
+              {cur.state === "verified" ? (
+                <p className="is-ok" role="status">
+                  <Check size={14} aria-hidden="true" />
+                  已连通{cur.clientName ? `：${cur.clientName}${cur.clientVersion ? ` ${cur.clientVersion}` : ""}` : ""} · {fmt(cur.verifiedAt)}{cur.testDetail ? ` · ${cur.testDetail}` : ""}
+                </p>
+              ) : cur.state === "token_invalid" ? (
+                <p className="is-bad" role="status">
+                  <X size={14} aria-hidden="true" />
+                  令牌已吊销或过期，请点「换令牌」，把新配置写进 Agent。
+                </p>
+              ) : (
+                <p className="is-wait" role="status">
+                  <Loader2 size={14} aria-hidden="true" className="animate-spin" />
+                  等 {preset.label} 连上…（保存配置后要重开 {preset.label}）
+                </p>
+              )}
+              {(checks || []).map((c) => (
+                <p key={c.label} className={c.ok ? "is-ok" : "is-bad"}>
+                  {c.ok ? <Check size={14} aria-hidden="true" /> : <X size={14} aria-hidden="true" />}
+                  {c.label}
+                </p>
+              ))}
+              {cur.testPrompt ? (
+                <div className="nv-agents-say">
+                  <span>在 {preset.label} 里发这句话：</span>
+                  <div>
+                    <code>{cur.testPrompt}</code>
+                    <CopyBtn text={cur.testPrompt} />
                   </div>
-                ) : null}
-                {cur.state === "verified" ? (
-                  <p className="is-ok" role="status">
-                    <Check size={14} aria-hidden="true" />
-                    已连通{cur.clientName ? `：${cur.clientName}${cur.clientVersion ? ` ${cur.clientVersion}` : ""}` : ""} · {fmt(cur.verifiedAt)} 收到调用{cur.testDetail ? ` · ${cur.testDetail}` : ""}
+                  <p className="nv-agents-wait" role="status">
+                    还在等 {preset.label} 调用（{cur.testExpiresAt ? `${fmt(cur.testExpiresAt)} 前有效` : "15 分钟内有效"}）。常见原因：配置没保存或没重启 Agent、地址从你电脑打不开、令牌复制不全。
                   </p>
-                ) : null}
-                {cur.state === "failed" ? (
-                  <p className="is-bad" role="status">
-                    <X size={14} aria-hidden="true" />
-                    {fmt(cur.lastTestAt)} 那次测试 15 分钟内没有收到调用。检查配置、重启 Agent 后点「开始测试」再试。
-                  </p>
-                ) : null}
-                {cur.state === "token_invalid" ? (
-                  <p className="is-bad" role="status">
-                    <X size={14} aria-hidden="true" />
-                    令牌已吊销或过期，请点「换令牌」，把新配置写进 Agent。
-                  </p>
-                ) : null}
-              </div>
-            ) : (
-              <p className="nv-skills-empty">把上面的配置写进 {preset.label} 并重启后，点「开始测试」。</p>
-            )}
+                </div>
+              ) : null}
+              {cur.state === "failed" ? (
+                <p className="is-bad" role="status">
+                  <X size={14} aria-hidden="true" />
+                  {fmt(cur.lastTestAt)} 那次测试 15 分钟内没有收到调用。检查配置、重启 Agent 后再试。
+                </p>
+              ) : null}
+            </div>
           </section>
           <div className="nv-agents-end">
             <button type="button" className="btn-ghost nv-head-btn" onClick={() => void remove(cur)}>
               删除这个 Agent
             </button>
-            <button type="button" className="btn-primary nv-head-btn" onClick={() => { setView({ mode: "list" }); setToken(null); setChecks(null); void load(); }}>
+            <button type="button" className="btn-primary nv-head-btn" onClick={back}>
               完成
             </button>
           </div>

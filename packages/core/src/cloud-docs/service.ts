@@ -56,6 +56,22 @@ export async function listLinks(session: SessionUser) {
   return result({ links: out });
 }
 
+/** 添加前先读一次链接（引导式第 1 步）：解析链接、用飞书应用列出要导入的文档，读不通时返回飞书的原因 */
+export async function inspectDocUrl(_session: SessionUser, body: Record<string, unknown>) {
+  let ref;
+  try {
+    ref = parseDocUrl(String(body.url || ""));
+  } catch (e) {
+    return result({ error: (e as Error).message }, { status: 400 });
+  }
+  try {
+    const docs = await listSourceDocs(ref);
+    return result({ kind: ref.kind, count: docs.length, titles: docs.slice(0, 5).map((d) => d.title || "未命名文档") });
+  } catch (e) {
+    return result({ error: e instanceof FeishuApiError ? e.message : "读取飞书文档失败" }, { status: 400 });
+  }
+}
+
 export async function createLink(session: SessionUser, body: Record<string, unknown>) {
   const spaceId = String(body.spaceId || "");
   if (!spaceId || !(await canViewSpace(session, spaceId))) return result({ error: "文档空间不存在" }, { status: 404 });

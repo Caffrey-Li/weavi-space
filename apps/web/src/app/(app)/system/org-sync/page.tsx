@@ -18,7 +18,7 @@ export default async function OrgSyncPage() {
         <div className="nv-set nv-ftab">
           <header className="nv-set-title">
             <h1>飞书组织同步</h1>
-            <p>用本企业在「登录管理」里配置的飞书应用，把飞书通讯录的部门和成员同步过来：部门建到本企业下，成员按企业邮箱匹配并绑定飞书登录。先预览，确认后再同步；只改本企业的数据。</p>
+            <p>填好飞书应用后，把飞书通讯录的部门和成员同步过来；可以先预览再同步，也可以每天自动同步。</p>
           </header>
           <OrgSyncPanel />
         </div>

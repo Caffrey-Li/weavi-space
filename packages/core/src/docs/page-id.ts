@@ -22,6 +22,15 @@ export async function PATCH(session: SessionUser, params: { id: string }, input:
   const { page } = found;
 
   const data: Record<string, unknown> = {};
+  // 11-29 密级：1–4；只能设成自己看得到的级别（创建人随便设）
+  const lvIn = (body as { secretLevel?: unknown }).secretLevel;
+  if (lvIn !== undefined) {
+    const lv = Number(lvIn);
+    if (![1, 2, 3, 4].includes(lv)) return error("密级只能是 L1–L4", 400);
+    const { secretLevels } = await import("./secret");
+    if (page.creatorId !== session.id && !(await secretLevels(session, page.projectId)).includes(lv)) return error("你没有设置这个密级的权限", 403);
+    data.secretLevel = lv;
+  }
   if (page.kind === "testcases" && body.body !== undefined) return error("测试用例请在用例表或需求交付面板里修改", 400);
   if (body.title !== undefined || body.body !== undefined) {
     data.draftTitle = body.title !== undefined ? String(body.title).slice(0, 200) : page.draftTitle ?? page.title;
@@ -38,8 +47,11 @@ export async function PATCH(session: SessionUser, params: { id: string }, input:
   const saved = await prisma.docPage.update({
     where: { id: page.id },
     data,
-    select: { id: true, draftUpdatedAt: true, statusTag: true },
+    select: { id: true, draftUpdatedAt: true, statusTag: true, secretLevel: true },
   });
+  if (data.secretLevel !== undefined && data.secretLevel !== page.secretLevel) {
+    await logDoc(session.id, page.id, "secret", `密级改为 L${data.secretLevel}`, { from: page.secretLevel, to: data.secretLevel });
+  }
   if (body.statusTag !== undefined && body.statusTag !== page.statusTag) {
     await logDoc(session.id, page.id, "status", "修改页面状态", { from: page.statusTag, to: body.statusTag });
   }

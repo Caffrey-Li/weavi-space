@@ -8,6 +8,10 @@ export async function pageRead(session: SessionUser, id: string, pageId: string)
  });
  if (!page || page.projectId !== id || page.deletedAt) return {state:"notFound" as const};
  if (!(await canViewSpace(session, page.projectId))) return {state:"notFound" as const};
+ // 11-29 密级：看不到的保密 / 绝密文档按不存在处理；子页面列表也只留看得到的
+ const { canSeeSecret, secretWhere } = await import("./secret");
+ if (!(await canSeeSecret(session, page))) return {state:"notFound" as const};
+ { const vis = await secretWhere(session, page.projectId); if (vis.OR) { const ok = new Set((await prisma.docPage.findMany({ where: { id: { in: page.children.map((c) => c.id) }, ...vis }, select: { id: true } })).map((x) => x.id)); page.children = page.children.filter((c) => ok.has(c.id)); } }
  const [canEdit, ancestors, star] = await Promise.all([
   canEditDocs(session, page.projectId), ancestorsOf(page.id), prisma.docPageStar.findUnique({ where: { pageId_userId: { pageId: page.id, userId: session.id } } }), prisma.docPage.update({ where: { id: page.id }, data: { viewCount: { increment: 1 }, }, select: { id: true } }),
  ]);

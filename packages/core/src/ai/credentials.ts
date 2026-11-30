@@ -38,6 +38,8 @@ function view(c: CredRow, remoteModels?: string[]) {
     name: c.name,
     baseUrl: c.baseUrl || "",
     keyMasked: mask(key),
+    /** 复制过来、还没填 Key 的企业模型（11-29）：填写前不能用 */
+    needsKey: !c.apiKeyEnc,
     models: c.models,
     enabled: c.enabled,
     testResults: (c.testResults as Record<string, ModelTest> | null) || {},
@@ -51,7 +53,8 @@ async function ownsOrManages(session: SessionUser, c: { ownerType: string; owner
   return (await enterpriseAdminOf(session.id)) === c.ownerId;
 }
 
-export async function settingsGET(session: SessionUser, enterpriseWanted: string | null) {
+/** opts.members = false 时不查成员定额（企业模型页用不到，省掉逐人统计用量） */
+export async function settingsGET(session: SessionUser, enterpriseWanted: string | null, opts: { members?: boolean } = {}) {
   const personal = await prisma.aiCredential.findMany({ where: { ownerType: "user", ownerId: session.id }, orderBy: { createdAt: "asc" } });
   const ent = await managedEnterprise(session, enterpriseWanted);
   let enterprise = null;
@@ -60,7 +63,7 @@ export async function settingsGET(session: SessionUser, enterpriseWanted: string
     const [creds, quotas, members] = await Promise.all([
       prisma.aiCredential.findMany({ where: { ownerType: "enterprise", ownerId: ent.current.id }, orderBy: { createdAt: "asc" } }),
       prisma.aiQuota.findMany({ where: { enterpriseId: ent.current.id } }),
-      prisma.user.findMany({ where: { orgId: { in: subtreeIds(orgs, ent.current.id) }, isActive: true }, select: { id: true, name: true, email: true }, orderBy: { name: "asc" } }),
+      opts.members === false ? Promise.resolve([]) : prisma.user.findMany({ where: { orgId: { in: subtreeIds(orgs, ent.current.id) }, isActive: true }, select: { id: true, name: true, email: true }, orderBy: { name: "asc" } }),
     ]);
     const def = quotas.find((q) => q.userId === "") || null;
     const rows = [];
@@ -106,21 +109,31 @@ export async function createCredential(session: SessionUser, body: Record<string
 export async function updateCredential(session: SessionUser, id: string, body: Record<string, unknown>) {
   const c = await prisma.aiCredential.findUnique({ where: { id } });
   if (!c || !(await ownsOrManages(session, c))) return result({ error: "模型配置不存在" }, { status: 404 });
-  const data: { name?: string; models?: string[]; enabled?: boolean; apiKeyEnc?: string } = {};
+  const data: { name?: string; models?: string[]; enabled?: boolean; apiKeyEnc?: string; testResults?: Prisma.InputJsonValue } = {};
   if (typeof body.name === "string" && body.name.trim()) data.name = body.name.trim().slice(0, 40);
   if (typeof body.enabled === "boolean") data.enabled = body.enabled;
   let remote: string[] | undefined;
   const newKey = typeof body.apiKey === "string" ? body.apiKey.trim() : "";
+  if (!newKey && body.refresh === true && !c.apiKeyEnc) return result({ error: "这个模型还没有填写 API Key，请先填写" }, { status: 400 });
+  if (newKey.length > 500) return result({ error: "API Key 太长" }, { status: 400 });
   if (newKey || body.refresh === true) {
     try {
       remote = await listRemoteModels({ provider: c.provider, baseUrl: c.baseUrl, apiKey: newKey || openText(c.apiKeyEnc) || "" });
     } catch (e) {
       return result({ error: `拉取模型失败：${(e as Error).message}` }, { status: 400 });
     }
-    if (newKey) data.apiKeyEnc = sealText(newKey);
+    if (newKey) {
+      data.apiKeyEnc = sealText(newKey);
+      // 换了 Key，旧 Key 的连接测试结果不再作数
+      data.testResults = {};
+    }
   }
   if (Array.isArray(body.models)) data.models = body.models.map(String).filter(Boolean).slice(0, 200);
-  else if (remote) data.models = remote.slice(0, 200);
+  else if (remote && newKey && c.models.length) {
+    // 填写 / 更换 Key（含复制过来待填 Key 的模型）：保留已选模型里这个 Key 能用的；一个都不能用时用这个 Key 的全部模型
+    const keep = c.models.filter((m) => remote!.includes(m));
+    data.models = (keep.length ? keep : remote).slice(0, 200);
+  } else if (remote) data.models = remote.slice(0, 200);
   const u = await prisma.aiCredential.update({ where: { id }, data });
   return result({ credential: view(u, remote) });
 }
@@ -132,25 +145,32 @@ export async function deleteCredential(session: SessionUser, id: string) {
   return result({ ok: true });
 }
 
-/** 设定额：{ enterpriseId, userId（空 = 企业默认）, period, tokenLimit（null = 删除） } */
+/**
+ * 设定额：{ enterpriseId, userId（空 = 企业默认）, period, tokenLimit（null = 删除，成员即恢复企业默认） }
+ * 11-29（八）批量：传 userIds（1～500 个本企业成员）代替 userId，一起设成同一个定额或一起恢复默认
+ */
 export async function setQuota(session: SessionUser, body: Record<string, unknown>) {
   const ent = await managedEnterprise(session, String(body.enterpriseId || ""));
   if (!ent.current || ent.current.id !== body.enterpriseId) return result({ error: "只有企业超管可以设置定额" }, { status: 403 });
-  const userId = String(body.userId || "");
-  if (userId) {
+  const enterpriseId = ent.current.id;
+  const batch = Array.isArray(body.userIds);
+  const userIds = batch ? [...new Set((body.userIds as unknown[]).map(String).filter(Boolean))] : [String(body.userId || "")];
+  if (batch && (!userIds.length || userIds.length > 500)) return result({ error: "请选择 1～500 个成员" }, { status: 400 });
+  const members = userIds.filter(Boolean);
+  if (members.length) {
     const orgs = await listOrgs();
-    const u = await prisma.user.findUnique({ where: { id: userId }, select: { orgId: true } });
-    if (!u || level2OrgId(orgs, u.orgId) !== ent.current.id) return result({ error: "只能给本企业成员设置定额" }, { status: 400 });
+    const users = await prisma.user.findMany({ where: { id: { in: members } }, select: { id: true, orgId: true } });
+    if (users.length !== members.length || users.some((u) => level2OrgId(orgs, u.orgId) !== enterpriseId)) return result({ error: "只能给本企业成员设置定额" }, { status: 400 });
   }
   if (body.tokenLimit === null || body.tokenLimit === "") {
-    await prisma.aiQuota.deleteMany({ where: { enterpriseId: ent.current.id, userId } });
-    return result({ ok: true });
+    await prisma.aiQuota.deleteMany({ where: { enterpriseId, userId: { in: userIds } } });
+    return result({ ok: true, count: userIds.length });
   }
   const limit = Math.floor(Number(body.tokenLimit));
   const period = ["day", "week", "month"].includes(String(body.period)) ? String(body.period) : "month";
   if (!Number.isFinite(limit) || limit < 0 || limit > 1e10) return result({ error: "定额要是 0 以上的整数" }, { status: 400 });
-  await prisma.aiQuota.upsert({ where: { enterpriseId_userId: { enterpriseId: ent.current.id, userId } }, create: { enterpriseId: ent.current.id, userId, period, tokenLimit: limit }, update: { period, tokenLimit: limit } });
-  return result({ ok: true });
+  await prisma.$transaction(userIds.map((userId) => prisma.aiQuota.upsert({ where: { enterpriseId_userId: { enterpriseId, userId } }, create: { enterpriseId, userId, period, tokenLimit: limit }, update: { period, tokenLimit: limit } })));
+  return result({ ok: true, count: userIds.length });
 }
 
 export type ModelOption = { credentialId: string; model: string; label: string; source: "enterprise" | "personal"; disabled: boolean; reason?: string };
@@ -159,8 +179,9 @@ export type ModelOption = { credentialId: string; model: string; label: string; 
 export async function availableModels(session: SessionUser) {
   const ent = await myEnterprise(session);
   const [entCreds, mine] = await Promise.all([
-    ent ? prisma.aiCredential.findMany({ where: { ownerType: "enterprise", ownerId: ent, enabled: true }, orderBy: { createdAt: "asc" } }) : Promise.resolve([]),
-    prisma.aiCredential.findMany({ where: { ownerType: "user", ownerId: session.id, enabled: true }, orderBy: { createdAt: "asc" } }),
+    // 待填 Key（apiKeyEnc 为空）的不列出来
+    ent ? prisma.aiCredential.findMany({ where: { ownerType: "enterprise", ownerId: ent, enabled: true, apiKeyEnc: { not: "" } }, orderBy: { createdAt: "asc" } }) : Promise.resolve([]),
+    prisma.aiCredential.findMany({ where: { ownerType: "user", ownerId: session.id, enabled: true, apiKeyEnc: { not: "" } }, orderBy: { createdAt: "asc" } }),
   ]);
   const quota = ent ? await remainingTokens(ent, session.id) : null;
   const out: ModelOption[] = [];
@@ -174,6 +195,8 @@ export async function availableModels(session: SessionUser) {
 export async function credentialForUse(session: SessionUser, credentialId: string, model: string) {
   const c = await prisma.aiCredential.findUnique({ where: { id: credentialId } });
   if (!c || !c.enabled || !c.models.includes(model)) return { error: "模型不可用，请重新选择" } as const;
+  // 待填 Key：不回退到任何别的 Key
+  if (!c.apiKeyEnc) return { error: "这个模型还没有填写 API Key，请联系企业管理员填写或改用个人模型" } as const;
   const ent = await myEnterprise(session);
   if (c.ownerType === "user" && c.ownerId !== session.id) return { error: "模型不可用，请重新选择" } as const;
   if (c.ownerType === "enterprise") {
@@ -229,6 +252,7 @@ export async function testOneModel(cred: { provider: string; baseUrl?: string | 
 export async function testCredential(session: SessionUser, id: string, body: Record<string, unknown>) {
   const c = await prisma.aiCredential.findUnique({ where: { id } });
   if (!c || !(await ownsOrManages(session, c))) return result({ error: "模型配置不存在" }, { status: 404 });
+  if (!c.apiKeyEnc) return result({ error: "这个模型还没有填写 API Key，请先填写" }, { status: 400 });
   const cred = { provider: c.provider, baseUrl: c.baseUrl, apiKey: openText(c.apiKeyEnc) || "" };
   const t0 = Date.now();
   let connect: { ok: boolean; ms: number; models: number; error: string | null };

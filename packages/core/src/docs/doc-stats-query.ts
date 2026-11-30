@@ -25,14 +25,18 @@ export type DocRow = {
   type: DocType;
   groupName: string;
   updatedBy: { name: string; avatarUrl: string | null } | null;
+  /** 11-29 密级等 */
+  secretLevel: number;
+  kind: string;
+  sortOrder: number;
 };
 
 /** 读取空间里的全部页面并标上类型（只取需要的字段） */
-export async function typedDocs(spaceIds: string[]): Promise<DocRow[]> {
+export async function typedDocs(spaceIds: string[], extra: import("@prisma/client").Prisma.DocPageWhereInput = {}): Promise<DocRow[]> {
   if (!spaceIds.length) return [];
   const [pages, groups] = await Promise.all([
     prisma.docPage.findMany({
-      where: { projectId: { in: spaceIds } },
+      where: { projectId: { in: spaceIds }, ...extra },
       select: {
         id: true,
         projectId: true,
@@ -42,6 +46,9 @@ export async function typedDocs(spaceIds: string[]): Promise<DocRow[]> {
         draftTitle: true,
         version: true,
         updatedAt: true,
+        secretLevel: true,
+        kind: true,
+        sortOrder: true,
         updatedBy: { select: { name: true, avatarUrl: true } },
         creator: { select: { name: true, avatarUrl: true } },
       },
@@ -75,6 +82,9 @@ export async function typedDocs(spaceIds: string[]): Promise<DocRow[]> {
       type,
       groupName: name,
       updatedBy: p.updatedBy || p.creator,
+      secretLevel: p.secretLevel,
+      kind: p.kind,
+      sortOrder: p.sortOrder,
     };
   });
 }

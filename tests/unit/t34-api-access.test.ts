@@ -5,13 +5,17 @@ import { API_SCOPES } from "@pm-collab/core/api-tokens/scopes";
 
 describe("T34 数据开放策略解析", () => {
   it("没配置过 = 允许全部范围", () => {
-    expect(parsePolicy(null)).toEqual({ allowTokens: true, scopes: [...API_SCOPES] });
+    expect(parsePolicy(null)).toEqual({ allowTokens: true, scopes: [...API_SCOPES], maxSecretLevel: 2 });
   });
   it("去掉未知范围和重复", () => {
-    expect(parsePolicy(JSON.stringify({ allowTokens: true, scopes: ["docs.read", "x.y", "docs.read"] }))).toEqual({ allowTokens: true, scopes: ["docs.read"] });
+    expect(parsePolicy(JSON.stringify({ allowTokens: true, scopes: ["docs.read", "x.y", "docs.read"] }))).toEqual({ allowTokens: true, scopes: ["docs.read"], maxSecretLevel: 2 });
   });
   it("读不出来时按最严处理", () => {
-    expect(parsePolicy("{坏的")).toEqual({ allowTokens: false, scopes: [] });
+    expect(parsePolicy("{坏的")).toEqual({ allowTokens: false, scopes: [], maxSecretLevel: 1 });
+  });
+  it("文档最高密级：1–4，其他按默认 L2", () => {
+    expect(parsePolicy(JSON.stringify({ allowTokens: true, scopes: [], maxSecretLevel: 4 })).maxSecretLevel).toBe(4);
+    expect(parsePolicy(JSON.stringify({ allowTokens: true, scopes: [], maxSecretLevel: 9 })).maxSecretLevel).toBe(2);
   });
   it("生效范围取交集，关闭时为空", () => {
     expect(effectiveScopes(["docs.read", "bugs.edit", "nope"], { allowTokens: true, scopes: ["bugs.edit"] })).toEqual(["bugs.edit"]);

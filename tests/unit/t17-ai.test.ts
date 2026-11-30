@@ -89,6 +89,23 @@ describe("可选模型与额度", () => {
     vi.mocked(prisma.aiCredential.findUnique).mockResolvedValue(myCred as never);
     expect(await credentialForUse(me, "c-me", "deepseek-chat")).toMatchObject({ billedTo: "user", cred: { apiKey: "sk-me" } });
   });
+  it("待填 Key（复制过来没带 Key）的企业模型：不出现在可选列表，调用时拒绝，不会用到别的 Key", async () => {
+    const pending = { ...entCred, id: "c-pend", apiKeyEnc: "" };
+    const wheres: Record<string, unknown>[] = [];
+    vi.mocked(prisma.aiCredential.findMany).mockImplementation((async (a: { where: Record<string, unknown> }) => {
+      wheres.push(a.where);
+      const rows = a.where.ownerType === "enterprise" ? [entCred, pending] : [myCred];
+      return rows.filter((r) => !(a.where.apiKeyEnc as { not?: string } | undefined) || r.apiKeyEnc !== "");
+    }) as never);
+    vi.mocked(prisma.aiQuota.findMany).mockResolvedValue([] as never);
+    const { options } = await availableModels(me);
+    expect(options.map((o) => o.credentialId)).toEqual(["c-ent", "c-me"]);
+    expect(wheres.every((w) => (w.apiKeyEnc as { not: string }).not === "")).toBe(true);
+    vi.mocked(prisma.aiCredential.findUnique).mockResolvedValue(pending as never);
+    const r = await credentialForUse(me, "c-pend", "gpt-x");
+    expect(r).toMatchObject({ error: expect.stringContaining("还没有填写 API Key") });
+    expect(r).not.toHaveProperty("cred");
+  });
 });
 
 describe("定额设置权限", () => {

@@ -46,6 +46,8 @@ const nextConfig = {
   // 需求交付的测试执行器在服务端启动浏览器，playwright-core 不能被打包
   serverExternalPackages: ["playwright-core"],
   experimental: {
+    // 11-29 会议纪要录音最大 30 MB，proxy 默认只收 10 MB 请求体
+    proxyClientMaxBodySize: "40mb",
     // 数据型应用：动态页不走浏览器端 30 秒缓存，新建 / 编辑后返回列表立即看到最新数据
     staleTimes: { dynamic: 0, static: 180 },
   },

@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { REQ_STATUS, STAGE_GROUP_LABEL } from "@/lib/constants";
 import { useToast } from "@/components/ui/Toast";
 import { useConfirm } from "@/components/ui/Confirm";
-import { FLOW_LABEL_MAX, FLOW_MODES, GATE_DEFS, GATE_STAGES, flowStatusLabel, labelConflict, type EnterpriseFlow, type GateKey } from "@pm-collab/core/shared/flow-config-shared";
+import { DEFAULT_MODE_OPTIONS, FLOW_LABEL_MAX, FLOW_MODES, GATE_DEFS, GATE_STAGES, WIP_MAX, WIP_STATUSES, flowStatusLabel, labelConflict, type EnterpriseFlow, type GateKey, type ModeOptions } from "@pm-collab/core/shared/flow-config-shared";
 
 type Data = {
   enterpriseId: string | null;
@@ -59,7 +59,7 @@ export function EnterpriseFlowForm() {
   const head = (
     <div className="nv-set-title">
       <h1>研发流程</h1>
-      <p>企业的默认流程：研发模式、是否有设计环节、改状态时要过哪些关卡、用哪些状态、状态叫什么、需求是否必须评审。需求编号 R1042、任务编号 T1562 全系统唯一，写在分支名和提交说明里，接入 GitLab 后自动关联。项目可以在企业允许的范围内单独调整。状态的含义和自动流转规则不变（例如「已上线」才算完成）。</p>
+      <p>项目可以在企业允许的范围内单独调整。</p>
     </div>
   );
   if (!data.enterpriseId || !v || !data.flow) {
@@ -133,7 +133,6 @@ export function EnterpriseFlowForm() {
 
       <section className="mb-6 space-y-2" aria-labelledby="ef-mode">
         <h2 id="ef-mode" className="text-base font-medium text-nv-text-primary">研发模式</h2>
-        <p className="nv-set-hint">企业默认，项目可以在允许时自己选。只影响看板和计划的组织方式，状态和自动流转不变。</p>
         <div className="nv-flow-modes" role="radiogroup" aria-labelledby="ef-mode">
           {FLOW_MODES.map((m) => (
             <button key={m.key} type="button" role="radio" aria-checked={v.mode === m.key} className={v.mode === m.key ? "is-on" : ""} disabled={ro} onClick={() => set({ mode: m.key })}>
@@ -142,6 +141,7 @@ export function EnterpriseFlowForm() {
             </button>
           ))}
         </div>
+        <ModeSettings v={v} ro={ro} set={set} />
         <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" checked={v.allowProjectMode} disabled={ro} onChange={(e) => set({ allowProjectMode: e.target.checked })} />
           允许项目自己选研发模式、开关设计环节
@@ -150,7 +150,7 @@ export function EnterpriseFlowForm() {
 
       <section className="mb-6 space-y-2" aria-labelledby="ef-design">
         <h2 id="ef-design" className="text-base font-medium text-nv-text-primary">设计环节</h2>
-        <p className="nv-set-hint">启用后多一个状态「{flowStatusLabel("req_design", v.labels)}」（排在「{flowStatusLabel("req_done", v.labels)}」和「{flowStatusLabel("dev_todo", v.labels)}」之间），看板多一列；PRD 确认后没有 UI 设计稿的需求先进入这一步。关掉时，还在这一步的需求移到「{flowStatusLabel("dev_todo", v.labels)}」。</p>
+        <p className="nv-set-hint">在「{flowStatusLabel("req_done", v.labels)}」和「{flowStatusLabel("dev_todo", v.labels)}」之间多一个状态，没有 UI 设计稿的需求先进入这一步。</p>
         <div className="flex flex-wrap items-center gap-3 text-sm">
           <label className="flex items-center gap-2">
             <input type="checkbox" checked={v.designStage} disabled={ro || sys.includes("req_design")} onChange={(e) => set({ designStage: e.target.checked })} />
@@ -179,7 +179,7 @@ export function EnterpriseFlowForm() {
 
       <section className="mb-6 space-y-2" aria-labelledby="ef-gates">
         <h2 id="ef-gates" className="text-base font-medium text-nv-text-primary">关卡</h2>
-        <p className="nv-set-hint">改状态时检查（看板拖动、状态菜单、开放接口、自动推进），缺什么会直接提示。默认都不勾选。</p>
+        <p className="nv-set-hint">改状态时检查，不满足会直接提示。</p>
         <div className="nv-gate-table">
           {GATE_STAGES.filter((g) => g.key !== "design" || v.designStage).map((g) => (
             <div key={g.key} className="nv-gate-row">
@@ -230,7 +230,7 @@ export function EnterpriseFlowForm() {
           <input type="checkbox" checked={v.allowProjectReview} disabled={ro} onChange={(e) => set({ allowProjectReview: e.target.checked })} />
           允许项目单独开关评审、指定评审人
         </label>
-        <p className="nv-set-hint">没启用时需求和文档上不显示评审。启用后在需求详情或主需求文档里发起；有人不通过立即退回，修改后重新提交进入下一轮；全部通过后需求自动进入「{flowStatusLabel("req_done", v.labels)}」，有条件通过的条件由发起人逐条标记落实。</p>
+        <p className="nv-set-hint">评审在需求详情或主需求文档里发起；全部通过后需求自动进入「{flowStatusLabel("req_done", v.labels)}」。</p>
       </section>
 
       <section className="mb-4 space-y-2" aria-labelledby="ef-stages">
@@ -290,7 +290,7 @@ export function EnterpriseFlowForm() {
             );
           })}
         </ul>
-        <p className="nv-set-hint">显示名称留空 = 用默认名称；最多 {FLOW_LABEL_MAX} 个字。改名只影响界面显示，导出、同步和动态记录仍用默认名称。</p>
+        <p className="nv-set-hint">留空用默认名称，最多 {FLOW_LABEL_MAX} 个字；只影响界面显示。</p>
       </section>
 
       {data.canEdit ? (
@@ -327,6 +327,88 @@ export function EnterpriseFlowForm() {
           </ul>
         </section>
       ) : null}
+    </div>
+  );
+}
+
+/** 11-29 当前选中模式自己的设置：每种模式的配置项不一样，只显示选中的那一种 */
+function ModeSettings({ v, ro, set }: { v: EnterpriseFlow; ro: boolean; set: (p: Partial<EnterpriseFlow>) => void }) {
+  const o: ModeOptions = v.modeOptions || DEFAULT_MODE_OPTIONS;
+  const put = <K extends keyof ModeOptions>(k: K, patch: Partial<ModeOptions[K]>) => set({ modeOptions: { ...o, [k]: { ...o[k], ...patch } } });
+  const label = FLOW_MODES.find((m) => m.key === v.mode)?.label;
+  return (
+    <div className="nv-flow-modeset" aria-label={`「${label}」的设置`}>
+      <p className="nv-flow-modeset-title">「{label}」的设置</p>
+      {v.mode === "kanban" ? (
+        <>
+          <p className="nv-set-hint">在制品上限：一个项目里某个状态最多同时有多少条需求，满了就不能再拖进去。留空 = 不限。</p>
+          <div className="flex flex-wrap gap-4 text-sm">
+            {WIP_STATUSES.map((st) => (
+              <label key={st} className="flex items-center gap-2">
+                「{flowStatusLabel(st, v.labels)}」最多
+                <input
+                  className="input w-20"
+                  type="number"
+                  min={1}
+                  max={WIP_MAX}
+                  value={o.kanban.wip[st] ?? ""}
+                  placeholder="不限"
+                  disabled={ro}
+                  onChange={(e) => {
+                    const n = Math.floor(Number(e.target.value));
+                    const wip = { ...o.kanban.wip };
+                    if (e.target.value && n > 0) wip[st] = Math.min(n, WIP_MAX);
+                    else delete wip[st];
+                    put("kanban", { wip });
+                  }}
+                />
+                条
+              </label>
+            ))}
+          </div>
+        </>
+      ) : v.mode === "scrum" ? (
+        <div className="flex flex-col gap-2 text-sm">
+          <label className="flex items-center gap-2">
+            迭代周期
+            <select className="input w-auto" value={o.scrum.weeks} disabled={ro} onChange={(e) => put("scrum", { weeks: Number(e.target.value) })}>
+              {[1, 2, 3, 4].map((w) => (
+                <option key={w} value={w}>
+                  {w} 周
+                </option>
+              ))}
+            </select>
+            <span className="nv-set-hint">新建迭代时默认的长度，单个迭代仍可改日期</span>
+          </label>
+          <label className="flex items-center gap-2">
+            <input type="checkbox" checked={o.scrum.boardCurrentOnly} disabled={ro} onChange={(e) => put("scrum", { boardCurrentOnly: e.target.checked })} />
+            看板默认只看进行中的迭代（可以切到「全部」）
+          </label>
+          <div className="flex flex-wrap items-center gap-3" role="radiogroup" aria-label="迭代结束时未完成的需求">
+            迭代结束时未完成的需求
+            <label className="flex items-center gap-1">
+              <input type="radio" name="ef-carry" checked={o.scrum.carryOver === "next"} disabled={ro} onChange={() => put("scrum", { carryOver: "next" })} />
+              挪到下一期
+            </label>
+            <label className="flex items-center gap-1">
+              <input type="radio" name="ef-carry" checked={o.scrum.carryOver === "backlog"} disabled={ro} onChange={() => put("scrum", { carryOver: "backlog" })} />
+              放回待规划
+            </label>
+          </div>
+        </div>
+      ) : (
+        <div className="flex flex-col gap-2 text-sm">
+          <label className="flex items-center gap-2">
+            <input type="checkbox" checked={o.phase.noSkip} disabled={ro} onChange={(e) => put("phase", { noSkip: e.target.checked })} />
+            不能跳阶段：需求要依次经过 需求 → 开发 → 测试 → 上线，不能从需求直接拖到测试
+          </label>
+          <label className="flex items-center gap-2">
+            <input type="checkbox" checked={o.phase.wholeProject} disabled={ro} onChange={(e) => put("phase", { wholeProject: e.target.checked })} />
+            整体推进：项目里所有需求都完成上一阶段，才能有需求进入下一阶段
+          </label>
+          <p className="nv-set-hint">项目概览会显示 需求确认 / 开发完成 / 测试完成 / 上线 各里程碑的进度和计划日期（取该阶段任务的最晚截止）。</p>
+        </div>
+      )}
     </div>
   );
 }

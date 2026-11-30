@@ -380,6 +380,8 @@ model RequirementArtifact {
   note            String?
   /// 子需求里也显示（标「来自父需求」）
   shareToChildren Boolean  @default(true)
+  /// 版本号：同一需求同一类资料按上传顺序递增（11-29 原型文件 / 设计文件按版本管理）
+  version         Int      @default(1)
   sortOrder       Int      @default(0)
   createdById     String
   createdAt       DateTime @default(now())
@@ -410,6 +412,8 @@ model RequirementTask {
   /// 预估工时（小时）
   estimate      Float?
   sortOrder     Int       @default(0)
+  /// 实际开始：第一次改为「进行中」（或直接完成）的时间，计划与实际对照用
+  startedAt     DateTime?
   doneAt        DateTime?
   createdById   String
   createdAt     DateTime  @default(now())
@@ -885,11 +889,14 @@ model DocPage {
   versions     DocPageVersion[]
   stars        DocPageStar[]
   links        DocPageLink[]
+  shareLinks   DocShareLink[]
   /// 以这篇为主需求文档的需求（T26）
   primaryOf    Requirement[]    @relation("RequirementDoc")
 
   workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
 
+  /// 11-29 文档密级：1 个人 · 2 组织（默认）· 3 保密 · 4 绝密；3、4 只有创建人和有「查看保密 / 绝密文档」权限的人能看
+  secretLevel    Int       @default(2)
   @@index([workspaceId])
   @@index([projectId, parentId, sortOrder])
   @@map("doc_pages")
@@ -1378,6 +1385,8 @@ model UserSkill {
   overrides    String?
   /// T35：replace 替换内置说明 | append 在内置说明后追加企业要求
   overrideMode String?
+  /// 11-29：企业新增 skill 的分类（prd / test / docs / other，见 shared/skill-categories.ts）；空 = other
+  category     String   @default("")
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
@@ -1400,6 +1409,26 @@ model BuiltinSkillPack {
   updatedById String?
 
   @@map("builtin_skill_packs")
+}
+
+/// 11-29 文档只读分享链接：不登录也能看这篇文档（含下级文档页）。只存令牌哈希；可设有效期、可随时作废
+model DocShareLink {
+  id           String    @id @default(cuid())
+  pageId       String
+  /// 令牌 sha256，明文只在创建时返回一次
+  tokenHash    String    @unique
+  label        String    @default("")
+  createdById  String
+  expiresAt    DateTime?
+  revokedAt    DateTime?
+  viewCount    Int       @default(0)
+  lastViewedAt DateTime?
+  createdAt    DateTime  @default(now())
+
+  page DocPage @relation(fields: [pageId], references: [id], onDelete: Cascade)
+
+  @@index([pageId])
+  @@map("doc_share_links")
 }
 
 /// 项目只读分享链接：不登录也能看项目进度。只存令牌哈希；可设有效期、可随时作废
@@ -1808,6 +1837,8 @@ model FlowConfig {
   /// T54 需求评审人：企业级 = 默认评审岗位（JSON 数组，如 ["product","tech_lead","qa"]）；项目级 = 指定评审人（JSON 用户 id 数组，非空时代替企业岗位）
   reviewerRoles      String   @default("[]")
   reviewerIds        String   @default("[]")
+  /// 11-29 各研发模式自己的设置（JSON，只在企业级）：{ kanban: { wip }, scrum: { weeks, boardCurrentOnly, carryOver }, phase: { noSkip, wholeProject } }
+  modeOptions        String   @default("{}")
   updatedById        String?
   updatedAt          DateTime @updatedAt
 
@@ -1929,4 +1960,37 @@ model GitEvent {
 
   @@index([repoId, createdAt])
   @@map("git_events")
+}
+
+/// 需求的会议纪要（11-29）：新建需求 / 需求详情里上传录音、纪要文档，关联飞书妙记或粘贴文字 → 转成文字 → AI 整理摘要、结论、待办、风险
+model MeetingNote {
+  id            String    @id @default(cuid())
+  title         String
+  /// audio | minutes | text | doc
+  source        String
+  /// 飞书妙记链接
+  url           String?
+  attachmentId  String?
+  durationSec   Int?
+  /// queued | transcribing | analyzing | ready | failed
+  status        String    @default("queued")
+  error         String?
+  transcript    String?
+  /// JSON：{ summary, decisions[], todos[{text,owner,due}], risks[], requirements[{title,description,priority}], chapters[] }
+  analysis      Json?
+  /// 所属需求：能看到需求的人就能看到纪要
+  requirementId String?
+  /// 所属项目（跟随需求）
+  projectId     String?
+  /// 存成的文档页面
+  docPageId     String?
+  createdById   String
+  syncedAt      DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@index([createdById, createdAt])
+  @@index([projectId])
+  @@index([requirementId])
+  @@map("meeting_notes")
 }

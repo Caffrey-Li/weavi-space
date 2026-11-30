@@ -8,6 +8,7 @@ export async function historyData(session: SessionUser,id:string,pageId:string,s
  const page = await prisma.docPage.findUnique({where:{id:pageId},include:{project:{select:{name:true}},versions:{include:{author:{select:{name:true,avatarUrl:true}}},orderBy:{version:"desc"}}}});
  if (!page || page.projectId!==id || page.deletedAt) return {state:"notFound" as const};
  if (!(await canViewSpace(session,page.projectId))) return {state:"notFound" as const};
+ if (!(await (await import("./secret")).canSeeSecret(session,page))) return {state:"notFound" as const};
  const [ancestors,canEdit,restoreLogs]=await Promise.all([ancestorsOf(page.id),canEditDocs(session,page.projectId),prisma.activityLog.findMany({where:{entityType:"doc",entityId:page.id,action:"restored"},select:{toValue:true}})]);
  const restoredFrom=new Map<number,number>();
  for (const l of restoreLogs) { try { const v=JSON.parse(l.toValue||"{}") as {version?:number;from?:number}; if(v.version&&v.from)restoredFrom.set(v.version,v.from); } catch {} }

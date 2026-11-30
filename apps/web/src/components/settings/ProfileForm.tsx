@@ -4,11 +4,12 @@ import { useId, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Avatar } from "@/components/ui/Avatar";
 import { useToast } from "@/components/ui/Toast";
+import { SettingRow } from "@/components/ui/SettingRow";
 
 const ACCEPT = "image/jpeg,image/png,image/webp,image/gif";
 const MAX_BYTES = 2 * 1024 * 1024;
 
-/** 设置 · 账号 · 资料（Figma 15）：头像（选图即上传）、姓名可改；账号 / 岗位 / 全局角色只读 */
+/** 设置 · 账号 · 资料：一行一项（11-28 参考 ChatGPT 设置）。头像选图即上传、姓名可改；账号 / 岗位 / 角色只读 */
 export function ProfileForm({
   name: initialName,
   avatarUrl,
@@ -69,6 +70,7 @@ export function ProfileForm({
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
+    if (name.trim() === initialName) return;
     if (!name.trim()) return setError("姓名不能为空");
     setError("");
     setBusy("save");
@@ -89,59 +91,45 @@ export function ProfileForm({
     }
   }
 
+  const dirty = name.trim() !== initialName;
   return (
-    <form className="nv-set-form" onSubmit={save}>
-      <div className="nv-set-avatar">
-        <Avatar name={initialName} src={avatarUrl} size={48} />
-        <div>
-          <div className="nv-set-avatar-actions">
-            <input ref={file} type="file" accept={ACCEPT} hidden onChange={(e) => e.target.files?.[0] && void upload(e.target.files[0])} />
-            <button type="button" className="btn-secondary nv-head-btn" disabled={Boolean(busy)} onClick={() => file.current?.click()}>
-              {busy === "avatar" ? "上传中…" : "更换头像"}
-            </button>
-            {avatarUrl ? (
-              <button type="button" className="btn-ghost nv-head-btn" disabled={Boolean(busy)} onClick={() => void remove()}>
-                {busy === "remove" ? "移除中…" : "移除"}
-              </button>
-            ) : null}
-          </div>
-          <p className="nv-set-hint">支持 JPG、PNG，不超过 2MB</p>
-        </div>
-      </div>
-      <div className="nv-set-grid">
-        <label className="nv-set-field" htmlFor={`${id}-name`}>
-          <span>姓名</span>
+    <>
+      <SettingRow label="头像" hint="JPG、PNG、WebP、GIF，不超过 2MB">
+        <Avatar name={initialName} src={avatarUrl} size={36} />
+        <input ref={file} type="file" accept={ACCEPT} hidden onChange={(e) => e.target.files?.[0] && void upload(e.target.files[0])} />
+        {avatarUrl ? (
+          <button type="button" className="btn-ghost nv-head-btn" disabled={Boolean(busy)} onClick={() => void remove()}>
+            {busy === "remove" ? "移除中…" : "移除"}
+          </button>
+        ) : null}
+        <button type="button" className="btn-secondary nv-head-btn" disabled={Boolean(busy)} onClick={() => file.current?.click()}>
+          {busy === "avatar" ? "上传中…" : "更换"}
+        </button>
+      </SettingRow>
+      <SettingRow label="姓名" htmlFor={`${id}-name`}>
+        <form className="nv-srow-inline" onSubmit={save}>
           <input id={`${id}-name`} className="input" value={name} maxLength={40} onChange={(e) => setName(e.target.value)} />
-        </label>
-        <label className="nv-set-field" htmlFor={`${id}-acc`}>
-          <span>账号</span>
-          <input id={`${id}-acc`} className="input" value={account} disabled readOnly />
-          <small>账号由管理员分配，不能修改</small>
-        </label>
-        <label className="nv-set-field" htmlFor={`${id}-job`}>
-          <span>岗位</span>
-          <select id={`${id}-job`} className="input" value="x" disabled>
-            <option value="x">{jobRole}</option>
-          </select>
-          <small>在项目中的职责，由管理员在「组织 · 成员管理」中设置</small>
-        </label>
-        <label className="nv-set-field" htmlFor={`${id}-role`}>
-          <span>角色</span>
-          <select id={`${id}-role`} className="input" value="x" disabled>
-            <option value="x">{globalRole}</option>
-          </select>
-        </label>
-      </div>
+          {dirty ? (
+            <button type="submit" className="btn-primary nv-head-btn" disabled={Boolean(busy)}>
+              {busy === "save" ? "保存中…" : "保存"}
+            </button>
+          ) : null}
+        </form>
+      </SettingRow>
       {error ? (
-        <p className="nv-set-error" role="alert">
+        <p className="nv-srow-err" role="alert">
           {error}
         </p>
       ) : null}
-      <div>
-        <button type="submit" className="btn-primary nv-head-btn" disabled={Boolean(busy) || name.trim() === initialName}>
-          {busy === "save" ? "保存中…" : "保存"}
-        </button>
-      </div>
-    </form>
+      <SettingRow label="账号">
+        <span className="nv-srow-val">{account}</span>
+      </SettingRow>
+      <SettingRow label="岗位">
+        <span className="nv-srow-val">{jobRole}</span>
+      </SettingRow>
+      <SettingRow label="角色">
+        <span className="nv-srow-val">{globalRole}</span>
+      </SettingRow>
+    </>
   );
 }

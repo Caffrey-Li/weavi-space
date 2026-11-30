@@ -139,7 +139,7 @@ export function XiaoweiPanel({
     const q = (text ?? input).trim();
     if (!q || busy) return;
     if (!model) {
-      setMessages((m) => [...m, { id: `u-${Date.now()}`, role: "user", content: q }, { id: `e-${Date.now()}`, role: "assistant", content: "还没有可用的模型。请先在「设置 · 模型管理」里添加模型，或请企业管理员开通企业模型。", error: true }]);
+      setMessages((m) => [...m, { id: `u-${Date.now()}`, role: "user", content: q }, { id: `e-${Date.now()}`, role: "assistant", content: "还没有可用的模型。请先在「设置 · 我的模型」里添加模型，或请企业管理员开通企业模型。", error: true }]);
       setInput("");
       return;
     }

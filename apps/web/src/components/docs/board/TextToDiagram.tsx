@@ -39,7 +39,7 @@ export function TextToDiagram({ open, pageId, onClose, api }: { open: boolean; p
   async function askAi() {
     if (!prompt.trim() || busy) return;
     const [credentialId, model] = pick.split("|");
-    if (!credentialId) return toast.error("请先在「设置 · 模型管理」添加模型");
+    if (!credentialId) return toast.error("请先在「设置 · 我的模型」添加模型");
     setBusy(true);
     const r = await fetch("/api/docs/board-ai", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ pageId, prompt, credentialId, model }) });
     const d = await r.json().catch(() => ({}));
@@ -96,7 +96,7 @@ export function TextToDiagram({ open, pageId, onClose, api }: { open: boolean; p
               <label className="nv-set-field" htmlFor={`${id}-m`} style={{ flex: 1 }}>
                 模型
                 <select id={`${id}-m`} className="input" value={pick} onChange={(e) => setPick(e.target.value)}>
-                  {!opts?.length ? <option value="">还没有模型（设置 · 模型管理）</option> : null}
+                  {!opts?.length ? <option value="">还没有模型（设置 · 我的模型）</option> : null}
                   {(opts || []).map((o) => (
                     <option key={`${o.credentialId}|${o.model}`} value={`${o.credentialId}|${o.model}`} disabled={o.disabled}>
                       {o.label}

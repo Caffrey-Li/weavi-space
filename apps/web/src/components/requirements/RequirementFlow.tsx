@@ -88,73 +88,89 @@ function ProjectPick({ open, onClose, onPick, note = "这条需求还没有所�
   );
 }
 
-/** 需求详情顶部：六段进度 + 下一步 */
+/** 需求详情编号行：紧凑的当前节点标签（第几步），悬停 / 聚焦展开完整进度、提示和相关链接；下一步按钮跟在后面（11-29 原来的整条进度条太占地方） */
 export function RequirementFlowBar({ id, flow }: { id: string; flow: RequirementFlowData }) {
   const conv = useConvert(id, flow);
-  const done = flow.stage >= flow.stages.length;
+  const total = flow.stages.length;
+  const done = flow.stage >= total;
+  const node = done ? "已上线" : flow.stages[flow.stage];
+  const pct = Math.round((Math.min(flow.stage, total) / total) * 100);
   return (
-    <section className="nv-flow" aria-label="需求进度">
-      <div className="nv-flow-row">
-        <ol className="nv-flow-steps">
-          {flow.stages.map((s, i) => {
-            const st = done || i < flow.stage ? "done" : i === flow.stage ? "active" : "todo";
-            return (
-              <li key={s} className="nv-flow-step" data-state={st} aria-current={st === "active" ? "step" : undefined}>
-                {st === "done" ? <Check size={12} aria-hidden="true" /> : <span className="nv-flow-dot" aria-hidden="true" />}
-                {s}
-              </li>
-            );
-          })}
-        </ol>
-        {flow.next ? (
-          flow.next.action === "convert" ? (
-            flow.canConvert ? (
-              <button type="button" className="btn-primary nv-head-btn" onClick={() => void conv.start()}>
-                {flow.next.label}
-              </button>
-            ) : null
-          ) : (
-            <Link className="btn-primary nv-head-btn" href={flow.next.href!}>
-              {flow.next.label}
-              <ArrowRight size={14} aria-hidden="true" />
-            </Link>
-          )
-        ) : null}
-      </div>
-      <p className="nv-flow-hint">{flow.hint}</p>
-      <div className="nv-flow-links">
-        {flow.doc ? (
-          <Link href={flow.doc.href}>
-            <FileText size={13} aria-hidden="true" />
-            需求文档
-          </Link>
-        ) : null}
-        {flow.prd ? (
-          <Link href={flow.prd.href}>
-            <FileText size={13} aria-hidden="true" />
-            PRD{flow.prd.status === "confirmed" ? ` · 已确认 v${flow.prd.version}` : " · 草稿"}
-          </Link>
-        ) : null}
-        {flow.cases ? (
-          <Link href={flow.cases.href}>
-            <ListChecks size={13} aria-hidden="true" />
-            测试用例{flow.cases.rounds ? ` · 第 ${flow.cases.rounds} 轮${flow.cases.passed ? "通过" : ""}` : ""}
-          </Link>
-        ) : null}
-        {flow.children.total ? (
-          <a href="#rq-sub-title">
-            实现需求 {flow.children.total} 条 · 已上线 {flow.children.online}
-          </a>
-        ) : null}
-        {flow.openBugs ? (
-          <span className="nv-flow-bugs">
-            <BugIcon size={13} aria-hidden="true" />
-            未解决 Bug {flow.openBugs}
+    <span className="nv-flowc" aria-label="需求进度">
+      <span className="nv-flowc-wrap" tabIndex={0} aria-describedby={`flowpop-${id}`}>
+        <span className={`nv-flowc-pill${done ? " is-done" : ""}`}>
+          <i style={{ width: `${pct}%` }} aria-hidden="true" />
+          <b>{node}</b>
+          {!done ? (
+            <small>
+              {flow.stage + 1}/{total}
+            </small>
+          ) : null}
+        </span>
+        <span className="nv-flowc-pop" role="tooltip" id={`flowpop-${id}`}>
+          <span className="nv-flowc-pop-hd">需求进度</span>
+          <ol className="nv-flow-steps">
+            {flow.stages.map((s, i) => {
+              const st = done || i < flow.stage ? "done" : i === flow.stage ? "active" : "todo";
+              return (
+                <li key={s} className="nv-flow-step" data-state={st} aria-current={st === "active" ? "step" : undefined}>
+                  {st === "done" ? <Check size={12} aria-hidden="true" /> : <span className="nv-flow-dot" aria-hidden="true" />}
+                  {s}
+                </li>
+              );
+            })}
+          </ol>
+          <span className="nv-flow-hint">{flow.hint}</span>
+          <span className="nv-flow-links">
+            {flow.doc ? (
+              <Link href={flow.doc.href}>
+                <FileText size={13} aria-hidden="true" />
+                需求文档
+              </Link>
+            ) : null}
+            {flow.prd ? (
+              <Link href={flow.prd.href}>
+                <FileText size={13} aria-hidden="true" />
+                PRD{flow.prd.status === "confirmed" ? ` · 已确认 v${flow.prd.version}` : " · 草稿"}
+              </Link>
+            ) : null}
+            {flow.cases ? (
+              <Link href={flow.cases.href}>
+                <ListChecks size={13} aria-hidden="true" />
+                测试用例{flow.cases.rounds ? ` · 第 ${flow.cases.rounds} 轮${flow.cases.passed ? "通过" : ""}` : ""}
+              </Link>
+            ) : null}
+            {flow.children.total ? (
+              <a href="#rq-sub-title">
+                实现需求 {flow.children.total} 条 · 已上线 {flow.children.online}
+              </a>
+            ) : null}
           </span>
-        ) : null}
-      </div>
+        </span>
+      </span>
+      {flow.openBugs ? (
+        <span className="nv-flowc-bugs" title={`未解决 Bug ${flow.openBugs} 个`}>
+          <BugIcon size={12} aria-hidden="true" />
+          {flow.openBugs}
+        </span>
+      ) : null}
+      {flow.next ? (
+        flow.next.action === "convert" ? (
+          flow.canConvert ? (
+            <button type="button" className="nv-flowc-next" onClick={() => void conv.start()} title={flow.hint}>
+              {flow.next.label}
+              <ArrowRight size={12} aria-hidden="true" />
+            </button>
+          ) : null
+        ) : (
+          <Link className="nv-flowc-next" href={flow.next.href!} title={flow.hint}>
+            {flow.next.label}
+            <ArrowRight size={12} aria-hidden="true" />
+          </Link>
+        )
+      ) : null}
       <ProjectPick open={conv.pick} onClose={() => conv.setPick(false)} onPick={(p) => (conv.setPick(false), void conv.run(p))} />
-    </section>
+    </span>
   );
 }
 
@@ -355,7 +371,7 @@ export function ExtractRequirementsButton({ pageId }: { pageId: string }) {
   }, [open, models]);
   const extract = async () => {
     const [credentialId, model] = pick.split("|");
-    if (!credentialId) return toast.error("请先在「设置 · 模型管理」添加模型");
+    if (!credentialId) return toast.error("请先在「设置 · 我的模型」添加模型");
     setBusy(true);
     try {
       const d = await post(`/api/docs/pages/${pageId}/requirements`, { action: "extract", credentialId, model });
@@ -399,7 +415,7 @@ export function ExtractRequirementsButton({ pageId }: { pageId: string }) {
             <>
               <p>小围会读这篇文档，列出里面要做的需求。你勾选、改好后再建进需求池，建好的需求自动关联这篇文档。</p>
               <select className="input" value={pick} onChange={(e) => setPick(e.target.value)} aria-label="模型">
-                {!models?.length ? <option value="">{models ? "还没有模型（设置 · 模型管理）" : "正在加载模型…"}</option> : null}
+                {!models?.length ? <option value="">{models ? "还没有模型（设置 · 我的模型）" : "正在加载模型…"}</option> : null}
                 {(models || []).map((o) => (
                   <option key={`${o.credentialId}|${o.model}`} value={`${o.credentialId}|${o.model}`} disabled={o.disabled}>
                     {o.label}

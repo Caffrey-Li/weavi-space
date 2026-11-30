@@ -51,6 +51,8 @@ function withNotify(client: PrismaClient) {
   return client;
 }
 
+// 生产环境也挂到 globalThis：Next 打包后启动钩子和页面 / 接口可能是不同的代码包，
+// 不挂的话各自 new 一个 PrismaClient，一个进程就会开好几个连接池。
 export const prisma = globalForPrisma.prisma || withNotify(createPrisma());
 
-if (process.env.NODE_ENV !== "production") globalForPrisma.prisma = prisma;
+globalForPrisma.prisma = prisma;

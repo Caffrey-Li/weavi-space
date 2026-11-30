@@ -10,8 +10,13 @@ import { API_SCOPES, isApiScope, type ApiScope } from "./scopes";
  * 存在 enterprise_settings（key = api_policy，密文 JSON）；不属于企业的账号用 enterpriseId = ""，由系统超管管理。
  * 没配置过 = 允许、全部范围（与 T34 之前一致）。
  */
-export type ApiPolicy = { allowTokens: boolean; scopes: ApiScope[] };
-export const DEFAULT_POLICY: ApiPolicy = { allowTokens: true, scopes: [...API_SCOPES] };
+/** maxSecretLevel：令牌最多能读到哪一级密级的文档（1–4，默认 2 = 只到 L2 组织；自己创建的不受限） */
+export type ApiPolicy = { allowTokens: boolean; scopes: ApiScope[]; maxSecretLevel?: number };
+export const DEFAULT_POLICY: ApiPolicy = { allowTokens: true, scopes: [...API_SCOPES], maxSecretLevel: 2 };
+const cleanLevel = (v: unknown) => {
+  const n = Math.floor(Number(v));
+  return n >= 1 && n <= 4 ? n : DEFAULT_POLICY.maxSecretLevel;
+};
 const KEY = "api_policy";
 const TTL = 30_000;
 const cache = new Map<string, { at: number; policy: ApiPolicy }>();
@@ -19,12 +24,12 @@ const cache = new Map<string, { at: number; policy: ApiPolicy }>();
 export function parsePolicy(raw: string | null | undefined): ApiPolicy {
   if (!raw) return { ...DEFAULT_POLICY, scopes: [...DEFAULT_POLICY.scopes] };
   try {
-    const v = JSON.parse(raw) as { allowTokens?: unknown; scopes?: unknown };
+    const v = JSON.parse(raw) as { allowTokens?: unknown; scopes?: unknown; maxSecretLevel?: unknown };
     const scopes = Array.isArray(v.scopes) ? Array.from(new Set(v.scopes.map(String).filter(isApiScope))) : [...API_SCOPES];
-    return { allowTokens: v.allowTokens !== false, scopes };
+    return { allowTokens: v.allowTokens !== false, scopes, maxSecretLevel: cleanLevel(v.maxSecretLevel) };
   } catch {
     // 读不出来时按最严处理，不放开
-    return { allowTokens: false, scopes: [] };
+    return { allowTokens: false, scopes: [], maxSecretLevel: 1 };
   }
 }
 
@@ -44,7 +49,7 @@ export async function readPolicy(enterpriseId: string, fresh = false): Promise<A
 }
 
 export async function savePolicy(enterpriseId: string, policy: ApiPolicy, actorId: string) {
-  const clean: ApiPolicy = { allowTokens: Boolean(policy.allowTokens), scopes: Array.from(new Set(policy.scopes.filter(isApiScope))) };
+  const clean: ApiPolicy = { allowTokens: Boolean(policy.allowTokens), scopes: Array.from(new Set(policy.scopes.filter(isApiScope))), maxSecretLevel: cleanLevel(policy.maxSecretLevel) };
   const valueEnc = sealText(JSON.stringify(clean));
   await prisma.enterpriseSetting.upsert({
     where: { enterpriseId_key: { enterpriseId, key: KEY } },

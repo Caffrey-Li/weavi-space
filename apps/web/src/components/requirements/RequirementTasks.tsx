@@ -7,6 +7,7 @@ import { Modal, ModalCancelButton } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/Toast";
 import { useConfirm } from "@/components/ui/Confirm";
 import { fmtDate } from "@/lib/utils";
+import { slipDays, slipText } from "@pm-collab/core/shared/req-sections-shared";
 import { TASK_KINDS, TASK_KIND_LABEL, TASK_STATUSES, TASK_STATUS_LABEL, type TaskKind, type TaskStatus } from "@pm-collab/core/shared/tasks-shared";
 
 export type TaskItem = {
@@ -20,18 +21,18 @@ export type TaskItem = {
   dueAt: string | null;
   estimate: number | null;
 };
-type Span = { count: number; done: number; start: string | null; due: string | null };
+type Span = { count: number; done: number; start: string | null; due: string | null; actualStart: string | null; actualEnd: string | null };
 export type PlanData = {
   dev: Span;
   test: Span;
-  release: { id: string; version: string; plannedAt: string | null; released: boolean } | null;
+  release: { id: string; version: string; plannedAt: string | null; released: boolean; releasedAt?: string | null } | null;
+  overall?: { plannedStart: string | null; plannedEnd: string | null; actualEnd: string | null };
   conflict: { latest: string; next: { id: string; version: string; plannedAt: string | null } | null } | null;
   children: number;
   canEdit: boolean;
 };
 
 const md = (v: string | null) => (v ? fmtDate(v).slice(5) : "");
-const range = (s: Span) => (s.start || s.due ? `${md(s.start) || "?"} → ${md(s.due) || "?"}` : "未排期");
 const day = (v: string | null) => (v ? v.slice(0, 10) : "");
 
 async function call(url: string, method: string, body?: unknown) {
@@ -85,25 +86,9 @@ export function RequirementTasks({
       <section className="nv-plan" aria-labelledby="rq-plan-title">
         <div className="nv-ra-head">
           <h2 id="rq-plan-title">计划</h2>
-          <span className="nv-flow-meta">跟随任务和子需求自动汇总</span>
+          <span className="nv-flow-meta">计划跟随任务和子需求汇总，实际按任务开始 / 完成自动记录，偏差按结束日算</span>
         </div>
-        <div className="nv-plan-cards">
-          <div className="nv-plan-card">
-            <span>开发计划</span>
-            <b>{range(plan.dev)}</b>
-            <small>{plan.dev.count ? `设计 / 开发任务 ${plan.dev.count} 个，完成 ${plan.dev.done}` : "还没有开发任务"}</small>
-          </div>
-          <div className="nv-plan-card">
-            <span>测试计划</span>
-            <b>{range(plan.test)}</b>
-            <small>{plan.test.count ? `测试任务 ${plan.test.count} 个，完成 ${plan.test.done}` : "还没有测试任务"}</small>
-          </div>
-          <div className={`nv-plan-card${plan.conflict ? " is-warn" : ""}`}>
-            <span>发布计划</span>
-            <b>{plan.release ? `${plan.release.version}${plan.release.plannedAt ? ` · ${md(plan.release.plannedAt)} 上线` : ""}` : "未加入发版"}</b>
-            <small>{plan.release?.released ? "已上线" : plan.conflict ? `计划最晚到 ${md(plan.conflict.latest)}，晚于上线日` : plan.release ? "按计划可以赶上" : "在属性面板「发版」里选择"}</small>
-          </div>
-        </div>
+        <PlanTable plan={plan} />
         {plan.conflict ? (
           <p className="nv-plan-warn" role="note">
             <span>
@@ -357,5 +342,56 @@ function GenerateModal({ id, designStage, onClose, onDone }: { id: string; desig
         </button>
       </div>
     </Modal>
+  );
+}
+
+/** 11-29 计划与实际对照：开发 / 测试 / 发布 三行 + 整体，偏差按结束日算（进行中的按今天，只算已超期的） */
+function PlanTable({ plan }: { plan: PlanData }) {
+  const today = new Date().toISOString().slice(0, 10);
+  const row = (label: string, ps: string | null, pe: string | null, as: string | null, ae: string | null, sub: string, started: boolean, single = false) => {
+    const late = slipDays(pe, ae, started ? today : undefined);
+    const t = slipText(late, !!ae);
+    const left = !ae && started && pe && late === null ? -(slipDays(pe, today) ?? 0) : null;
+    return (
+      <tr key={label}>
+        <th scope="row">
+          {label}
+          <small>{sub}</small>
+        </th>
+        <td>{single ? (pe ? `${md(pe)} 上线` : <span className="nv-plan-none">未排期</span>) : ps || pe ? `${md(ps) || "?"} → ${md(pe) || "?"}` : <span className="nv-plan-none">未排期</span>}</td>
+        <td>{single ? (ae ? `${md(ae)} 上线` : <span className="nv-plan-none">未上线</span>) : as || ae ? `${md(as) || "?"} → ${ae ? md(ae) : "进行中"}` : <span className="nv-plan-none">未开始</span>}</td>
+        <td>
+          {left !== null ? (
+            <span className="nv-slip" data-tone="left" suppressHydrationWarning>
+              {left > 0 ? `剩 ${left} 天` : "今天到期"}
+            </span>
+          ) : (
+            <span className="nv-slip" data-tone={t.tone} suppressHydrationWarning>
+              {t.text}
+            </span>
+          )}
+        </td>
+      </tr>
+    );
+  };
+  const rel = plan.release;
+  const o = plan.overall;
+  return (
+    <table className="nv-plan-table">
+      <thead>
+        <tr>
+          <th scope="col">阶段</th>
+          <th scope="col">计划</th>
+          <th scope="col">实际</th>
+          <th scope="col">偏差</th>
+        </tr>
+      </thead>
+      <tbody>
+        {row("开发", plan.dev.start, plan.dev.due, plan.dev.actualStart, plan.dev.actualEnd, plan.dev.count ? `设计 / 开发任务 ${plan.dev.done}/${plan.dev.count}` : "还没有开发任务", !!plan.dev.actualStart)}
+        {row("测试", plan.test.start, plan.test.due, plan.test.actualStart, plan.test.actualEnd, plan.test.count ? `测试任务 ${plan.test.done}/${plan.test.count}` : "还没有测试任务", !!plan.test.actualStart)}
+        {row("发布", null, rel?.plannedAt ?? null, null, rel?.released ? rel.releasedAt ?? null : null, rel ? `发版 ${rel.version}` : "未加入发版", !!rel && !rel.released, true)}
+        {o ? row("整体", o.plannedStart, o.plannedEnd, plan.dev.actualStart, o.actualEnd, "需求的开始和截止日期", true) : null}
+      </tbody>
+    </table>
   );
 }

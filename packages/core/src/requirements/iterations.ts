@@ -101,8 +101,11 @@ export async function updateIteration(session: SessionUser, projectId: string, i
   }
   if (body.action === "complete") {
     if (it.status !== "active") return result({ error: "只有进行中的迭代可以完成" }, { status: 400 });
-    const next = body.moveTo ? await prisma.iteration.findFirst({ where: { id: String(body.moveTo), projectId, status: "planning" }, select: { id: true, name: true } }) : null;
-    if (body.moveTo && !next) return result({ error: "要挪去的迭代不存在或不是规划中" }, { status: 404 });
+    // 11-29：企业设为「放回待规划」时不挪到下一期
+    const { flowForProject } = await import("../flow/service");
+    const backlog = (await flowForProject(projectId)).modeOptions.scrum.carryOver === "backlog";
+    const next = body.moveTo && !backlog ? await prisma.iteration.findFirst({ where: { id: String(body.moveTo), projectId, status: "planning" }, select: { id: true, name: true } }) : null;
+    if (body.moveTo && !backlog && !next) return result({ error: "要挪去的迭代不存在或不是规划中" }, { status: 404 });
     const moved = await prisma.requirement.updateMany({ where: { iterationId: it.id, status: { notIn: DONE } }, data: { iterationId: next?.id ?? null } });
     await prisma.iteration.update({ where: { id: it.id }, data: { status: "done", closedAt: new Date() } });
     await prisma.activityLog.create({ data: { entityType: "project", entityId: projectId, action: "iteration", actorId: session.id, message: `完成${it.name}，${moved.count} 条未完成的需求${next ? `挪到${next.name}` : "放回待规划"}` } });

@@ -1,5 +1,6 @@
 "use client";
 
+import { SettingGroup, SettingRow } from "@/components/ui/SettingRow";
 import { FormEvent, useEffect, useId, useState } from "react";
 import { useConfirm } from "@/components/ui/Confirm";
 import { useToast } from "@/components/ui/Toast";
@@ -68,6 +69,7 @@ export function AiImageForm() {
 
   async function submit(e: FormEvent) {
     e.preventDefault();
+    if (busy || !view || (baseUrl === view.baseUrl && model === view.model && size === view.size && price === view.price && !apiKey)) return;
     setBusy(true);
     setError("");
     const res = await fetch("/api/system/ai-image", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ scope: view?.scope ?? "", baseUrl, model, size, apiKey, price }) });
@@ -100,6 +102,8 @@ export function AiImageForm() {
     }
   })();
   const preset = PRESETS.find((x) => x.key === provider);
+  // 没改动时保存置灰（11-29 与其他设置页统一）；只换服务商没改地址 / 模型不算改动
+  const dirty = baseUrl !== view.baseUrl || model !== view.model || size !== view.size || price !== view.price || apiKey !== "";
   function chooseProvider(key: string) {
     setProvider(key);
     const p = PRESETS.find((x) => x.key === key);
@@ -128,20 +132,9 @@ export function AiImageForm() {
           </select>
         </label>
       ) : null}
-      <section className="nv-itr-card nv-ai-card" aria-label="图片生成接口">
-        <div className="nv-itr-head">
-          <span className="nv-itr-icon" aria-hidden="true">
-            AI
-          </span>
-          <div className="min-w-0 flex-1">
-            <p className="nv-itr-title">图片生成接口</p>
-            <p className="nv-itr-sub">{view.configured ? `${host} · ${view.model} · API Key 已加密保存` : "还没有配置，编辑项目时的「AI 生成」暂不可用"}</p>
-          </div>
-          <span className={`nv-tag is-dot ${view.configured ? "is-success" : "is-neutral"}`}>{view.configured ? "已配置" : "未配置"}</span>
-        </div>
-        <form className="nv-set-form nv-ai-form" onSubmit={submit} noValidate>
-          <label className="nv-set-field" htmlFor={`${id}-prov`}>
-            服务商
+      <form onSubmit={submit} noValidate>
+        <SettingGroup title="图片生成接口" action={<span className={`nv-tag is-dot ${view.configured ? "is-success" : "is-neutral"}`}>{view.configured ? `已配置 · ${host}` : "未配置"}</span>}>
+          <SettingRow label="服务商" hint={preset?.hint} htmlFor={`${id}-prov`}>
             <select id={`${id}-prov`} className="input" value={provider} onChange={(e) => chooseProvider(e.target.value)}>
               {PRESETS.map((p) => (
                 <option key={p.key} value={p.key}>
@@ -150,103 +143,86 @@ export function AiImageForm() {
               ))}
               <option value={CUSTOM}>其他 OpenAI 兼容接口</option>
             </select>
-            <small>{preset ? `${preset.hint}。` : ""}选服务商会自动填好地址、可选模型和推荐尺寸；选「其他 OpenAI 兼容接口」时自己填</small>
-          </label>
-          <label className="nv-set-field" htmlFor={`${id}-url`}>
-            服务地址
-            <input id={`${id}-url`} className="input" value={baseUrl} spellCheck={false} readOnly={Boolean(preset)} onChange={(e) => setBaseUrl(e.target.value)} />
-            <small>接口地址末尾不带 /images/generations{preset ? "；要改地址请选「其他 OpenAI 兼容接口」" : ""}</small>
-          </label>
-          <div className="nv-set-grid">
-            <label className="nv-set-field" htmlFor={`${id}-model`}>
-              模型
-              {preset && !customModel ? (
-                <select
-                  id={`${id}-model`}
-                  className="input"
-                  value={model}
-                  onChange={(e) => {
-                    if (e.target.value === CUSTOM) {
-                      setCustomModel(true);
-                      setModel("");
-                    } else setModel(e.target.value);
-                  }}
-                >
-                  {preset.models.map((m) => (
-                    <option key={m} value={m}>
-                      {m}
-                    </option>
-                  ))}
-                  <option value={CUSTOM}>其他模型（手动填写）…</option>
-                </select>
-              ) : (
-                <input id={`${id}-model`} className="input" value={model} spellCheck={false} placeholder="填写服务商的模型名称" onChange={(e) => setModel(e.target.value)} />
-              )}
-            </label>
-            <label className="nv-set-field" htmlFor={`${id}-size`}>
-              背景图尺寸
-              <input id={`${id}-size`} className="input" value={size} spellCheck={false} onChange={(e) => setSize(e.target.value)} />
-              <small>图标固定 1024x1024</small>
-            </label>
-          </div>
-          <label className="nv-set-field" htmlFor={`${id}-price`}>
-            单价（元 / 张）
+          </SettingRow>
+          <SettingRow label="服务地址" hint="末尾不带 /images/generations" htmlFor={`${id}-url`}>
+            <input id={`${id}-url`} className="input" value={baseUrl} spellCheck={false} readOnly={Boolean(preset)} title={preset ? "要改地址请选「其他 OpenAI 兼容接口」" : undefined} onChange={(e) => setBaseUrl(e.target.value)} />
+          </SettingRow>
+          <SettingRow label="模型" htmlFor={`${id}-model`}>
+            {preset && !customModel ? (
+              <select
+                id={`${id}-model`}
+                className="input"
+                value={model}
+                onChange={(e) => {
+                  if (e.target.value === CUSTOM) {
+                    setCustomModel(true);
+                    setModel("");
+                  } else setModel(e.target.value);
+                }}
+              >
+                {preset.models.map((m) => (
+                  <option key={m} value={m}>
+                    {m}
+                  </option>
+                ))}
+                <option value={CUSTOM}>其他模型（手动填写）…</option>
+              </select>
+            ) : (
+              <input id={`${id}-model`} className="input" value={model} spellCheck={false} placeholder="服务商的模型名称" onChange={(e) => setModel(e.target.value)} />
+            )}
+          </SettingRow>
+          <SettingRow label="背景图尺寸" hint="图标固定 1024x1024" htmlFor={`${id}-size`}>
+            <input id={`${id}-size`} className="input" value={size} spellCheck={false} onChange={(e) => setSize(e.target.value)} />
+          </SettingRow>
+          <SettingRow label="单价（元 / 张）" hint="按服务商实际价格填写，用于核算费用" htmlFor={`${id}-price`}>
             <input id={`${id}-price`} className="input" inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value.replace(/[^\d.]/g, ""))} />
-            <small>按服务商的实际价格填写，用来核算本企业的生图费用</small>
-          </label>
-          <label className="nv-set-field" htmlFor={`${id}-key`}>
-            API Key
+          </SettingRow>
+          <SettingRow label="API Key" htmlFor={`${id}-key`}>
             <input
               id={`${id}-key`}
               className="input"
               type="password"
               autoComplete="new-password"
               value={apiKey}
-              placeholder={view.configured ? "已加密保存，留空则保持不变" : "填写服务商控制台里的 API Key"}
+              placeholder={view.configured ? "已加密保存，留空不变" : "服务商控制台里的 API Key"}
               onChange={(e) => setApiKey(e.target.value)}
             />
-          </label>
-          {error ? (
-            <p className="nv-set-error" role="alert">
-              {error}
-            </p>
-          ) : null}
-          <div className="nv-bot-ops">
-            <button type="submit" className="btn-primary nv-head-btn" disabled={busy}>
-              {busy ? "保存中…" : "保存"}
+          </SettingRow>
+        </SettingGroup>
+        {error ? (
+          <p className="nv-set-error" role="alert">
+            {error}
+          </p>
+        ) : null}
+        <div className="nv-srow-foot nv-bot-ops">
+          <button type="submit" className="btn-primary nv-head-btn" disabled={!dirty || busy} aria-busy={busy || undefined}>
+            {busy ? "保存中…" : "保存"}
+          </button>
+          {dirty ? (
+            <button type="button" className="btn-ghost nv-head-btn" disabled={busy} onClick={() => apply(view)}>
+              还原
             </button>
-            {view.configured ? (
-              <button type="button" className="btn-secondary nv-head-btn" onClick={() => void clear()}>
-                清除配置
-              </button>
-            ) : null}
-          </div>
-        </form>
-      </section>
-      <section className="nv-itr-card nv-ai-card" aria-label="本月用量">
-        <div className="nv-itr-head">
-          <div className="min-w-0 flex-1">
-            <p className="nv-itr-title">本月用量</p>
-            <p className="nv-itr-sub">共 {total.images} 张 · 合计 ¥{(total.cost / 100).toFixed(2)}（按生成时的单价计算）</p>
-          </div>
+          ) : null}
+          {view.configured ? (
+            <button type="button" className="btn-secondary nv-head-btn" onClick={() => void clear()}>
+              清除配置
+            </button>
+          ) : null}
         </div>
+      </form>
+      <SettingGroup title={`本月用量 · ${total.images} 张 · ¥${(total.cost / 100).toFixed(2)}`}>
         {view.usage.length ? (
-          <ul className="nv-models-list">
-            {view.usage.map((u) => (
-              <li key={u.userId} className="nv-models-item">
-                <div className="nv-models-item-main">
-                  <b>{u.name}</b>
-                </div>
-                <span>{u.images} 张</span>
-                <span className="w-24 text-right">¥{(u.costCents / 100).toFixed(2)}</span>
-              </li>
-            ))}
-          </ul>
+          view.usage.map((u) => (
+            <SettingRow key={u.userId} label={u.name}>
+              <span className="nv-srow-val">
+                {u.images} 张 · ¥{(u.costCents / 100).toFixed(2)}
+              </span>
+            </SettingRow>
+          ))
         ) : (
-          <p className="nv-set-hint">本月还没有生成过图片。</p>
+          <SettingRow hint="本月还没有生成过图片" />
         )}
-      </section>
-      <p className="nv-set-hint">每个企业用自己的接口和 Key，数据互不相通；企业没配置时，本企业项目的「AI 生成」不可用。生成的图片保存在系统里，之后不再调用接口。</p>
+      </SettingGroup>
     </>
   );
 }

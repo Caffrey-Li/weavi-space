@@ -21,20 +21,35 @@ beforeEach(() => {
 
 describe("配置写法", () => {
   const url = mcpUrlOf("http://192.0.2.10:3100");
-  it("每个预设都能生成配置，里面有地址和令牌", () => {
+  it("每个预设的每种写法都能生成配置，里面有地址和令牌", () => {
     for (const p of AGENT_PRESETS) {
-      const out = p.build(url, "nc_pat_x");
-      expect(out, p.key).toContain(url);
-      expect(out, p.key).toContain("nc_pat_x");
-      if (p.lang === "json") expect(() => JSON.parse(out), p.key).not.toThrow();
+      for (const m of [...p.methods, ...(p.install ? [p.install] : [])]) {
+        const out = m.build(url, "nc_pat_x");
+        const plain = m.lang === "link" ? decodeURIComponent(out) : out;
+        expect(plain.includes(url) || atob(decodeURIComponent(out.split("config=")[1] || "")).includes(url), `${p.key} ${m.title}`).toBe(true);
+        if (m.lang === "json") expect(() => JSON.parse(out), p.key).not.toThrow();
+      }
     }
   });
   it("各家字段名不同", () => {
-    expect(JSON.parse(presetOf("cursor")!.build(url, "t")).mcpServers["weavi-space"].url).toBe(url);
+    expect(JSON.parse(presetOf("cursor")!.methods[0].build(url, "t")).mcpServers["weavi-space"].url).toBe(url);
     expect(JSON.parse(presetOf("antigravity")!.build(url, "t")).mcpServers["weavi-space"].serverUrl).toBe(url);
-    expect(JSON.parse(presetOf("gemini_cli")!.build(url, "t")).mcpServers["weavi-space"].httpUrl).toBe(url);
-    expect(presetOf("claude_code")!.build(url, "t")).toBe(`claude mcp add --transport http weavi-space ${url} --header "Authorization: Bearer t"`);
-    expect(presetOf("codex")!.build(url, "t")).toContain('"mcp-remote"');
+    expect(JSON.parse(presetOf("windsurf")!.build(url, "t")).mcpServers["weavi-space"].serverUrl).toBe(url);
+    expect(JSON.parse(presetOf("gemini_cli")!.methods[1].build(url, "t")).mcpServers["weavi-space"].httpUrl).toBe(url);
+    expect(presetOf("claude_code")!.build(url, "t")).toBe(`claude mcp add --transport http --scope user weavi-space ${url} --header "Authorization: Bearer t"`);
+    expect(presetOf("codex")!.methods[1].build(url, "t")).toBe(`[mcp_servers.weavi-space]\nurl = "${url}"\nhttp_headers = { "Authorization" = "Bearer t" }`);
+    expect(presetOf("generic_bridge")!.key).toBe("generic_http");
+  });
+  it("一键安装链接：Cursor 是 base64 配置，VS Code 是 JSON", () => {
+    const c = presetOf("cursor")!.install!.build(url, "t");
+    expect(c.startsWith("cursor://anysphere.cursor-deeplink/mcp/install?name=weavi-space&config=")).toBe(true);
+    expect(JSON.parse(atob(decodeURIComponent(c.split("config=")[1])))).toEqual({ url, headers: { Authorization: "Bearer t" } });
+    const v = presetOf("vscode")!.install!.build(url, "t");
+    expect(JSON.parse(decodeURIComponent(v.slice("vscode:mcp/install?".length)))).toEqual({ name: "weavi-space", type: "http", url, headers: { Authorization: "Bearer t" } });
+  });
+  it("http 地址才加 --allow-http", () => {
+    expect(presetOf("claude_desktop")!.build(url, "t")).toContain("--allow-http");
+    expect(presetOf("claude_desktop")!.build("https://x.example/api/mcp", "t")).not.toContain("--allow-http");
   });
   it("系统地址只留协议、主机和端口", () => {
     expect(normalizeBaseUrl("http://192.0.2.10:3100/ai?x=1")).toBe("http://192.0.2.10:3100");

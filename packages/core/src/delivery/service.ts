@@ -18,6 +18,7 @@ import { ExtractError, attachmentsText } from "./extract";
 import { featureItems, applyBlockOp, blockIndexOf, blockPreview, blocksForAi, featureCodes, mdToHtml, openQuestions, pendingMarks, splitBlocks, stripFence, unresolved } from "./blocks";
 import { TestError, devState, finalizeRun, manualBulk, manualResult, saveScripts, setAutoRun, startRun, stopRun, testSetup, testView, voidRun, withReport } from "./testing";
 import { casesForAi, casesJson, casesSummary, cleanCase, coverage, dedupeCodes, parseCasesBody, sanitizeCases, stepText, type TestCase } from "../shared/testcases";
+import { nextArtifactVersion } from "../requirements/sections";
 
 /**
  * 需求交付（T24 第一期）：原始文档 → PRD（AI 生成，对话修改，确认）→ 测试用例（AI 生成，对话修改，确认）。
@@ -697,10 +698,10 @@ async function runPrototype(session: SessionUser, id: string, prd: DocPage, prom
       const a2 = await prisma.attachment.create({ data: { ownerType: "artifact", ownerId: exist?.id ?? null, name, mime: "text/html", size: data.length, data, uploaderId: session.id }, select: { id: true } });
       if (exist) {
         if (exist.attachmentId) await prisma.attachment.deleteMany({ where: { id: exist.attachmentId } });
-        await prisma.requirementArtifact.update({ where: { id: exist.id }, data: { attachmentId: a2.id, note: `第 ${version} 版` } });
+        await prisma.requirementArtifact.update({ where: { id: exist.id }, data: { attachmentId: a2.id, note: `第 ${version} 版`, version: await nextArtifactVersion(reqId, "prototype", exist.id) } });
       } else {
         const r = await prisma.requirement.findUnique({ where: { id: reqId }, select: { workspaceId: true } });
-        const art = await prisma.requirementArtifact.create({ data: { workspaceId: r?.workspaceId || "ws_default", requirementId: reqId, kind: "prototype", source: "file", title: "原型 · 需求交付生成", attachmentId: a2.id, note: `第 ${version} 版`, shareToChildren: true, createdById: session.id } });
+        const art = await prisma.requirementArtifact.create({ data: { workspaceId: r?.workspaceId || "ws_default", requirementId: reqId, kind: "prototype", source: "file", title: "原型 · 需求交付生成", attachmentId: a2.id, note: `第 ${version} 版`, shareToChildren: true, createdById: session.id, version: await nextArtifactVersion(reqId, "prototype") } });
         await prisma.attachment.update({ where: { id: a2.id }, data: { ownerId: art.id } });
       }
     }

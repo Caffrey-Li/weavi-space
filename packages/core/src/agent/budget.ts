@@ -28,7 +28,9 @@ export const BUDGET_RANGE = {
   maxActive: [1, 10],
   ruleRunsPerDay: [0, 1000],
 } as const;
-const KEY = "agent_budget";
+/** enterprise_settings 里预算的 key（复制企业配置时也用） */
+export const AGENT_BUDGET_KEY = "agent_budget";
+const KEY = AGENT_BUDGET_KEY;
 
 const clampInt = (v: unknown, [lo, hi]: readonly [number, number], fallback: number) => {
   const n = Math.floor(Number(v));

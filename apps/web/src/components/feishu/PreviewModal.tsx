@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Modal, ModalCancelButton } from "@/components/ui/Modal";
+import { isFeishuSetupError } from "./FeishuSetupGuide";
 
 type Item = { kind: "create" | "update" | "skip" | "append"; row: string; title: string; detail: string };
 type Plan = { direction: "pull" | "push"; counts: { create: number; update: number; same: number; skip: number; append: number }; items: Item[]; autoTitle?: boolean; canAutoTitle?: boolean };
@@ -14,7 +15,7 @@ const TAG: Record<Item["kind"], { label: string; tone: string }> = {
 };
 
 /** Figma 38：拉取 / 回写前的变更预览，确认后执行 */
-export function PreviewModal({ link, direction, onClose, onDone }: { link: { id: string; name: string; target?: string }; direction: "pull" | "push"; onClose: () => void; onDone: (msg: string) => void }) {
+export function PreviewModal({ link, direction, onClose, onDone, onNeedSetup }: { onNeedSetup?: (message: string) => void; link: { id: string; name: string; target?: string }; direction: "pull" | "push"; onClose: () => void; onDone: (msg: string) => void }) {
   const pull = direction === "pull";
   const noun = link.target === "bug" ? "Bug" : "需求";
   const [plan, setPlan] = useState<Plan | null>(null);
@@ -36,7 +37,10 @@ export function PreviewModal({ link, direction, onClose, onDone }: { link: { id:
       const d = await res.json().catch(() => ({}));
       if (!alive) return;
       setLoading(false);
-      if (!res.ok) setError(d.error || "读取失败");
+      if (!res.ok) {
+        if (onNeedSetup && isFeishuSetupError(d.error)) onNeedSetup(d.error);
+        else setError(d.error || "读取失败");
+      }
       else {
         setError("");
         setPlan(d as Plan);
@@ -55,7 +59,10 @@ export function PreviewModal({ link, direction, onClose, onDone }: { link: { id:
     const res = await fetch(`/api/feishu-tables/${link.id}/sync`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ direction, apply: true, ...(plan?.canAutoTitle ? { autoTitle: Boolean(plan.autoTitle) } : {}) }) });
     const d = await res.json().catch(() => ({}));
     setBusy(false);
-    if (!res.ok) return setError(d.error || "同步失败");
+    if (!res.ok) {
+      if (onNeedSetup && isFeishuSetupError(d.error)) return onNeedSetup(d.error);
+      return setError(d.error || "同步失败");
+    }
     onDone(pull ? `已从飞书拉取：${d.message?.split("　")[1] || "完成"}` : `已回写飞书：${d.message?.split("　")[1] || "完成"}`);
   }
 

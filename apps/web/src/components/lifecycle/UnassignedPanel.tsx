@@ -71,7 +71,7 @@ export function UnassignedPanel() {
     <div className="nv-set nv-ftab nv-bin nv-unassigned">
       <header className="nv-set-title">
         <h1>未归属需求</h1>
-        <p>需求池只在项目里：新建需求和 Bug 都要选项目。下面是以前放在公共池、还没有项目的记录，勾选后选一个项目就能分过去；负责人不在目标项目里的会自动解除。</p>
+        <p>以前放在公共池、还没有项目的需求和 Bug；勾选后选一个项目分过去。</p>
       </header>
       <div className="nv-bin-filter">
         <div className="nv-pform-seg nv-art-seg" role="group" aria-label="类型">

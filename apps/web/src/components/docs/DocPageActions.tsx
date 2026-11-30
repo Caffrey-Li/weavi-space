@@ -10,10 +10,11 @@ import { Modal, ModalCancelButton } from "@/components/ui/Modal";
 import { Field } from "@/components/ui/Field";
 import { useToast } from "@/components/ui/Toast";
 import { createDocPage, refreshDocsTree } from "./DocsNav";
+import { ShareDocModal } from "./ShareDocModal";
 
 type TreePage = { id: string; parentId: string | null; title: string };
 
-/** 阅读页右上角：编辑 · 加星标 · 复制链接 · 更多（新建子页面 / 移动 / 历史版本 / 删除） */
+/** 阅读页右上角：编辑 · 加星标 · 复制链接 · 更多（新建子页面 / 移动 / 历史版本 / 对外分享 / 删除） */
 export function DocPageActions({
   spaceId,
   pageId,
@@ -38,6 +39,7 @@ export function DocPageActions({
   const toast = useToast();
   const [starred, setStarred] = useState(initialStarred);
   const [moving, setMoving] = useState(false);
+  const [sharing, setSharing] = useState(false);
 
   async function toggleStar() {
     const next = !starred;
@@ -110,6 +112,8 @@ export function DocPageActions({
               ]
             : []),
           { label: "历史版本", onSelect: () => router.push(`/docs/${spaceId}/pages/${pageId}/history`) },
+          // 11-29 对外分享：能编辑的人生成只读链接（测试用例页不支持）
+          ...(canEdit && !noEdit ? [{ label: "对外分享…", onSelect: () => setSharing(true) }] : []),
           ...(canEdit
             ? [
                 { label: "归档页面", divider: true, onSelect: () => void act("archive") },
@@ -118,6 +122,7 @@ export function DocPageActions({
             : []),
         ]}
       />
+      {canEdit && !noEdit ? <ShareDocModal pageId={pageId} title={title} open={sharing} onClose={() => setSharing(false)} /> : null}
       {canEdit ? (
         <MovePageModal
           open={moving}

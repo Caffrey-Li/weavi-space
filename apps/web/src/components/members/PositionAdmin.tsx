@@ -98,7 +98,7 @@ export function PositionAdmin({ positions: initial, canEdit }: { positions: Posi
       </div>
       <p className="nv-pos-note" role="note">
         <Info size={14} aria-hidden="true" />
-        岗位表示人在项目和产品中的职责，用于挑选负责人和展示，不决定权限；权限在「角色权限」中按角色配置。
+        岗位只表示职责，用来挑选负责人，不影响权限。
       </p>
       <div className="list-table-scroll nv-list-scroll">
         <div className="nv-pos-table" role="table" aria-label={`岗位列表，共 ${rows.length} 个`}>

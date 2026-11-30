@@ -1,8 +1,8 @@
 "use client";
 
+import { accountLabel } from "@pm-collab/core/shared/unbound-account";
 import { useEffect, useId, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Info } from "lucide-react";
 import { WorkHeader } from "@/components/layout/WorkHeader";
 import { ActionMenu } from "@/components/ui/ActionMenu";
 import { Modal, ModalCancelButton } from "@/components/ui/Modal";
@@ -86,10 +86,6 @@ export function NovaAdmins({ admins: initial }: { admins: NovaAdminRow[] }) {
           }
         />
       </div>
-      <p className="nv-pos-note" role="note">
-        <Info size={14} aria-hidden="true" />
-        系统超管管理整个 Weavi Space 系统：企业、企业超管、角色权限和系统设置，能看到所有企业的数据。
-      </p>
       <div className="list-table-scroll nv-list-scroll">
         <div className="nv-pos-table" role="table" aria-label={`系统超管，共 ${rows.length} 人`}>
           <div className="nv-pos-row nv-nova-admin-row is-head" role="row">
@@ -107,11 +103,11 @@ export function NovaAdmins({ admins: initial }: { admins: NovaAdminRow[] }) {
                 <b>{a.name}</b>
                 {a.self ? <span className="nv-tag is-info">我</span> : null}
               </span>
-              <span role="cell" className="nv-pos-desc">{a.email}</span>
+              <span role="cell" className="nv-pos-desc">{accountLabel(a.email)}</span>
               <span role="cell">
                 <span className={`nv-tag ${a.isActive ? "is-success" : "is-neutral"}`}>{a.isActive ? "启用" : "停用"}</span>
               </span>
-              <span role="cell">{fmtDate(a.createdAt)}</span>
+              <span role="cell" suppressHydrationWarning>{fmtDate(a.createdAt)}</span>
               <span role="cell" className="nv-member-more">
                 <ActionMenu label={`${a.name} 的更多操作`} items={[{ label: "取消系统超管", tone: "danger", disabled: a.self, onSelect: () => void revoke(a) }]} />
               </span>
@@ -135,7 +131,7 @@ export function NovaAdmins({ admins: initial }: { admins: NovaAdminRow[] }) {
                 <option value="">{candidates ? "请选择" : "加载中…"}</option>
                 {(candidates || []).map((u) => (
                   <option key={u.id} value={u.id}>
-                    {u.name}（{u.email}）
+                    {u.name}（{accountLabel(u.email)}）
                   </option>
                 ))}
               </select>

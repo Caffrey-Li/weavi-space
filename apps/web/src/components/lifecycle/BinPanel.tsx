@@ -73,7 +73,7 @@ export function BinPanel({ initialTab }: { initialTab: Tab }) {
     <div className="nv-set nv-ftab nv-bin">
       <header className="nv-set-title">
         <h1>归档与回收站</h1>
-        <p>归档的内容不再出现在列表和看板里，可以随时恢复；删除的内容进入回收站，保留 30 天后自动彻底删除。删除或归档项目、产品时，下面的需求、Bug、文档一起处理，恢复时一起回来。</p>
+        <p>回收站保留 30 天后自动彻底删除；项目、产品连同下面的内容一起处理。</p>
       </header>
       <div className="nv-bin-tabs" role="tablist" aria-label="归档与回收站">
         {(["archived", "trash"] as Tab[]).map((t) => (

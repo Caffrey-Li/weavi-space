@@ -1,3 +1,4 @@
+import type { Prisma } from "@prisma/client";
 import { prisma } from "@pm-collab/db/prisma";
 import { can } from "../permissions";
 import type { SessionUser } from "../auth";
@@ -32,9 +33,9 @@ export function docStatusTag(key: string | null | undefined) {
 
 export type TreeNode = { id: string; parentId: string | null; groupId: string | null; title: string; published: boolean; hasDraft: boolean };
 
-export async function loadTree(projectId: string): Promise<TreeNode[]> {
+export async function loadTree(projectId: string, extra: Prisma.DocPageWhereInput = {}): Promise<TreeNode[]> {
   const rows = await prisma.docPage.findMany({
-    where: { projectId },
+    where: { projectId, ...extra },
     select: { id: true, parentId: true, groupId: true, title: true, draftTitle: true, version: true, draftBody: true },
     orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
   });

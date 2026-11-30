@@ -12,6 +12,8 @@ export async function pageForWrite(session: SessionUser, pageId: string, needEdi
   const page = await prisma.docPage.findUnique({ where: { id: pageId } });
   if (!page) return { error: jsonError("页面不存在或已删除", 404) } as const;
   if (!(await canViewSpace(session, page.projectId))) return { error: jsonError("无权查看该空间", 403) } as const;
+  // 11-29 密级
+  if (!(await (await import("../docs/secret")).canSeeSecret(session, page))) return { error: jsonError("页面不存在或已删除", 404) } as const;
   if (needEdit && !(await canEditDocs(session, page.projectId))) {
     return { error: jsonError("无权编辑该空间的文档", 403) } as const;
   }

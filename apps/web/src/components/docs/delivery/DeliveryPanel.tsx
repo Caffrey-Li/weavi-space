@@ -704,7 +704,7 @@ type StageProps = {
 function ModelSelect({ models, pick, setPick, id, compact }: { models: ModelOpt[] | null; pick: string; setPick: (v: string) => void; id: string; compact?: boolean }) {
   return (
     <select id={id} className={`input${compact ? " nv-dl-model-mini" : ""}`} value={pick} onChange={(e) => setPick(e.target.value)} aria-label="模型">
-      {!models?.length ? <option value="">{models ? "还没有模型（设置 · 模型管理）" : "正在加载模型…"}</option> : null}
+      {!models?.length ? <option value="">{models ? "还没有模型（设置 · 我的模型）" : "正在加载模型…"}</option> : null}
       {(models || []).map((o) => (
         <option key={`${o.credentialId}|${o.model}`} value={`${o.credentialId}|${o.model}`} disabled={o.disabled}>
           {o.label}
@@ -1188,7 +1188,7 @@ function Chat({ stage, data, models, pick, setPick, credentialId, model, after, 
   const send = async () => {
     const content = text.trim();
     if (!content || sending) return;
-    if (!credentialId) return toast.error("请先选择模型（设置 · 模型管理里添加）");
+    if (!credentialId) return toast.error("请先选择模型（设置 · 我的模型里添加）");
     setSending(content);
     setText("");
     try {

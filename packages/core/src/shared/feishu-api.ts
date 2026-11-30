@@ -19,7 +19,7 @@ let tokenCache: { appId: string; token: string; exp: number } | null = null;
 
 async function tenantToken(force = false): Promise<string> {
   const cfg = await feishuSettings();
-  if (!cfg) throw new FeishuApiError("还没有配置飞书应用：请管理员先在「系统设置 › 飞书登录」填写 App ID 和 App Secret");
+  if (!cfg) throw new FeishuApiError("还没有配置飞书应用：请系统管理员在「登录管理」里配置飞书（填写 App ID 和 App Secret）并开启");
   if (!force && tokenCache && tokenCache.appId === cfg.appId && tokenCache.exp > Date.now() + 60_000) return tokenCache.token;
   const res = await fetch(`${BASE}/auth/v3/tenant_access_token/internal`, {
     method: "POST",
@@ -36,6 +36,13 @@ async function tenantToken(force = false): Promise<string> {
 /** 把飞书错误码翻译成能照着处理的话 */
 function explain(code: number | undefined, msg: string | undefined, path: string): string {
   const raw = `${msg || "未知错误"}（${code ?? "?"}）`;
+  if (path.includes("/minutes/")) {
+    if (code === 99991672 || code === 99991679) return `飞书应用缺少妙记权限：请在开发者后台「权限管理」开通「查看妙记文件」（minutes:minutes:readonly）和「导出妙记转写的文字内容」（minutes:minutes.transcript:export），发布新版本后再试（${code}）`;
+    if (code === 2091005) return `应用没有这篇妙记的阅读权限：请妙记所有者在妙记右上角「分享」里把本应用（或所有者所在的部门 / 企业）设为可阅读，并确认应用的可用范围包含妙记所有者。${raw}`;
+    if (code === 2091003) return `妙记还在生成中（飞书还没转写完），请稍后再同步。${raw}`;
+    if (code === 2091002 || code === 2091004) return `妙记不存在或已删除，请检查链接。${raw}`;
+    return `飞书妙记接口返回错误：${raw}`;
+  }
   if ((code === 99991672 || code === 99991679) && path.includes("/drive/")) return `下载表格里的图片需要应用开通「drive:drive:readonly」或「docs:document.media:download」权限并发布新版本。${raw}`;
   if (code === 99991672 || code === 99991679) return `飞书应用缺少接口权限：请在开发者后台「权限管理」开通相应权限并发布新版本。${raw}`;
   if (code === 131006) {
@@ -66,6 +73,29 @@ export async function feishuFetch<T = unknown>(path: string, init: { method?: st
     if (data.code === 99991663 || data.code === 99991661 || data.code === 99991668) continue; // 令牌过期，刷新后重试一次
     if (data.code !== 0) throw new FeishuApiError(explain(data.code, data.msg, path), data.code);
     return (data.data ?? ({} as T)) as T;
+  }
+  throw new FeishuApiError("飞书令牌刷新失败，请稍后重试");
+}
+
+/**
+ * 返回文件流的接口（如妙记文字记录导出）：成功时返回原始字节；飞书出错时返回 JSON，按 feishuFetch 的规则翻译错误。
+ */
+export async function feishuFetchRaw(path: string, query: Record<string, string | number | undefined> = {}): Promise<{ data: Buffer; contentType: string }> {
+  const q = new URLSearchParams();
+  for (const [k, v] of Object.entries(query)) if (v !== undefined && v !== "") q.set(k, String(v));
+  const url = `${BASE}${path}${q.toString() ? `?${q}` : ""}`;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const token = await tenantToken(attempt > 0);
+    const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" });
+    const type = res.headers.get("content-type") || "";
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (type.includes("application/json")) {
+      const data = JSON.parse(buf.toString("utf8") || "{}") as { code?: number; msg?: string };
+      if (data.code === 99991663 || data.code === 99991661 || data.code === 99991668) continue;
+      if (data.code !== 0 || !res.ok) throw new FeishuApiError(explain(data.code, data.msg, path), data.code);
+    }
+    if (!res.ok) throw new FeishuApiError(explain(res.status, res.statusText, path), res.status);
+    return { data: buf, contentType: type };
   }
   throw new FeishuApiError("飞书令牌刷新失败，请稍后重试");
 }

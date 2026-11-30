@@ -25,7 +25,7 @@ vi.mock("@pm-collab/core/shared/org", () => ({
   subtreeIds: vi.fn((_o: unknown, id: string) => [id]),
 }));
 
-import { crossesReviewGate, labelConflict, parseLabels, resolveFlow, DEFAULT_ENTERPRISE_FLOW } from "@pm-collab/core/shared/flow-config-shared";
+import { crossesReviewGate, labelConflict, parseLabels, resolveFlow, DEFAULT_ENTERPRISE_FLOW, DEFAULT_MODE_OPTIONS } from "@pm-collab/core/shared/flow-config-shared";
 import { checkStatusChange, autoTarget, enterpriseGET, enterprisePUT, projectPUT } from "@pm-collab/core/flow/service";
 
 const member = { id: "u1", email: "a@x", name: "甲", globalRole: "member" };
@@ -45,7 +45,7 @@ beforeEach(() => {
 
 describe("T41 流程合成（纯函数）", () => {
   it("没有任何配置 = 默认流程：沿用系统停用、不强制评审", () => {
-    expect(resolveFlow(["req_done"], { ...DEFAULT_ENTERPRISE_FLOW }, null)).toEqual({ hidden: ["req_done", "req_design"], labels: {}, reviewRequired: false, reviewSource: "enterprise", mode: "kanban", designStage: false, gates: [] });
+    expect(resolveFlow(["req_done"], { ...DEFAULT_ENTERPRISE_FLOW }, null)).toEqual({ hidden: ["req_done", "req_design"], labels: {}, reviewRequired: false, reviewSource: "enterprise", mode: "kanban", designStage: false, gates: [], modeOptions: DEFAULT_MODE_OPTIONS });
   });
   it("停用逐层收紧，项目不能重新启用企业停用的状态", () => {
     const f = resolveFlow([], { ...DEFAULT_ENTERPRISE_FLOW, hidden: ["dev_done"] }, { hidden: ["test_done"], reviewRequired: null });

@@ -3,7 +3,7 @@
 import { Suspense, useEffect, useId, useLayoutEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ArrowLeft, Briefcase, Repeat, GitBranch, Bug, Building2, CalendarCheck, FlaskConical, ChartColumn, ChevronDown, ChevronRight, Columns3, Cpu, Folder, House, Inbox, Info, KeyRound, List, MessageSquare, MonitorPlay, MoreHorizontal, Network, PanelLeft, Plug, Plus, RefreshCw, Rocket, Shield, ShieldCheck, SlidersHorizontal, Sparkles, Sun, Trash2, UserRound, Users, X, type LucideIcon } from "lucide-react";
+import { ArrowLeft, Briefcase, Repeat, GitBranch, Bug, Building2, CalendarCheck, FlaskConical, ChartColumn, ChevronDown, ChevronRight, Columns3, Cpu, Folder, Gauge, House, Inbox, Info, KeyRound, List, MessageSquare, MonitorPlay, MoreHorizontal, Network, PanelLeft, Plug, Plus, RefreshCw, Rocket, Shield, ShieldCheck, SlidersHorizontal, Sparkles, Sun, Trash2, UserRound, Users, X, type LucideIcon } from "lucide-react";
 import { useFlowMode } from "@/components/requirements/ReqStagesContext";
 import { PROJECT_TABS, SECTION_LABEL, projectTabFor, type NavSection } from "@/lib/nav-scope";
 import { inertProps } from "@/components/ui/inert";
@@ -390,7 +390,7 @@ export function Sidebar({
     );
     body = (
       <Suspense fallback={null}>
-        <AiNav onNavigate={go} />
+        <AiNav onNavigate={go} projects={projects} />
       </Suspense>
     );
   } else if (section === "org") {
@@ -448,20 +448,28 @@ export function Sidebar({
             { label: "归档与回收站", href: "/system/bin", Icon: Trash2 },
             ...(isAdmin || isEntAdmin ? [{ label: "未归属需求", href: "/system/unassigned", Icon: Inbox }] : []),
             ...(isAdmin || isEntAdmin ? [{ label: "登录管理", href: "/system/login", Icon: KeyRound, also: ["/system/feishu"] }] : []),
+            ...(isAdmin || isEntAdmin ? [{ label: "企业模型", href: "/system/models", Icon: Cpu }] : []),
+            // 11-29（八）成员 token 定额、小围动手预算从企业模型页拆出
+            ...(isAdmin || isEntAdmin ? [{ label: "成员定额", href: "/system/quotas", Icon: Gauge }] : []),
             ...(isAdmin || isEntAdmin ? [{ label: "AI 生图", href: "/system/ai-image", Icon: Sparkles }] : []),
             ...(isAdmin || isEntAdmin ? [{ label: "数据开放", href: "/system/data-access", Icon: Plug }] : []),
             ...(isAdmin || isEntAdmin ? [{ label: "企业 skill", href: "/system/skills", Icon: Sparkles }] : []),
             ...(isAdmin || isEntAdmin ? [{ label: "飞书组织同步", href: "/system/org-sync", Icon: Network }] : []),
           ])}
         </NavGroup>
-        <NavGroup id="personal" label="个人">
+        {/* 11-29（七）个人设置只留账号、飞书机器人、外观；模型、个人能力、本机 Agent 归到「AI 能力」 */}
+        <NavGroup id="personal" label="个人设置">
           {links([
             { label: "账号管理", href: "/settings", Icon: UserRound, exact: true },
-            { label: "模型管理", href: "/settings/models", Icon: Cpu },
-            { label: "个人能力", href: "/settings/skills", Icon: Sparkles },
-            { label: "本机 Agent", href: "/settings/agents", Icon: Plug },
             { label: "飞书机器人", href: "/settings/bot", Icon: MessageSquare },
             { label: "外观", href: "/system/appearance", Icon: Sun },
+          ])}
+        </NavGroup>
+        <NavGroup id="ai-cap" label="AI 能力">
+          {links([
+            { label: "我的模型", href: "/settings/models", Icon: Cpu },
+            { label: "个人能力", href: "/settings/skills", Icon: Sparkles },
+            { label: "本机 Agent", href: "/settings/agents", Icon: Plug },
           ])}
         </NavGroup>
       </>

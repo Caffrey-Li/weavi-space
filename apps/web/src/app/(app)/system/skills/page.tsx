@@ -18,7 +18,7 @@ export default async function EnterpriseSkillsPage() {
         <div className="nv-set nv-ftab">
           <header className="nv-set-title">
             <h1>企业 skill</h1>
-            <p>给本企业所有人统一配置能力：可以新增企业自己的 skill，也可以定制内置的需求分析、PRD、测试用例、测试报告等（补充企业要求，或整份替换成企业模板）。成员在个人能力、需求交付、MCP 里用到的都会是定制后的版本。</p>
+            <p>新增企业 skill，或定制内置能力；成员用到的都是定制后的版本。</p>
           </header>
           <EnterpriseSkillsPanel />
         </div>

@@ -13,7 +13,8 @@ export async function GET(_req: Request, props: { params: Promise<{ id: string }
   if (!session) return NextResponse.json({ error: "未登录" }, { status: 401 });
   const att = await prisma.attachment.findUnique({ where: { id: params.id } });
   if (!att || !(await canReadAttachment(session, att))) return NextResponse.json({ error: "附件不存在" }, { status: 404 });
-  const inline = att.mime.startsWith("image/");
+  // 录音也内联（会议纪要页面里直接播放）；音频不会被当成网页渲染
+  const inline = att.mime.startsWith("image/") || att.mime.startsWith("audio/");
   return new NextResponse(new Uint8Array(att.data), {
     status: 200,
     headers: {

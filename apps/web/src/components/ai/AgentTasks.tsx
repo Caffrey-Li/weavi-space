@@ -333,7 +333,7 @@ function RulesTab({ projects }: { projects: Project[] }) {
       )}
       {data ? (
         <p className="nv-skill-note">
-          每条规则每天最多运行 {data.maxRunsPerRule} 次；本企业今天已运行 {data.budget.runsToday} / {data.budget.ruleRunsPerDay} 次（企业超管在「模型管理 › 小围动手预算」里调整）。
+          每条规则每天最多运行 {data.maxRunsPerRule} 次；本企业今天已运行 {data.budget.runsToday} / {data.budget.ruleRunsPerDay} 次（企业超管在「系统 · 企业模型 › 小围动手预算」里调整）。
         </p>
       ) : null}
       {editing && data ? <RuleModal key={editing.id || "new"} id={editing.id} initial={editing.form} projects={projects} models={models} data={data} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); void load(); }} /> : null}
@@ -485,7 +485,7 @@ function RuleModal({ id, initial, projects, models, data, onClose, onSaved }: { 
           </label>
           {!models.length ? (
             <p className="nv-set-hint">
-              还没有可用的模型，先到 <Link href="/settings/models">设置 · 模型管理</Link> 添加。
+              还没有可用的模型，先到 <Link href="/settings/models">设置 · 我的模型</Link> 添加。
             </p>
           ) : null}
           <p className="nv-set-hint">

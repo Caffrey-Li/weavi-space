@@ -48,7 +48,7 @@ export function NotificationsList() {
         {(data?.items || []).map((n) => (
           <li key={n.id} className={`nv-models-item${n.readAt ? "" : " is-unread"}`}>
             <div className="nv-models-item-main">
-              {n.readAt ? null : <span className="nv-tag is-info mr-1">未读</span>}
+              {n.readAt ? <span className="nv-tag mr-1">已读</span> : <span className="nv-tag is-info mr-1">未读</span>}
               {n.href ? (
                 <Link href={n.href} className="text-link" onClick={() => !n.readAt && void mark({ ids: [n.id] })}>
                   <b>{n.title}</b>
@@ -58,7 +58,12 @@ export function NotificationsList() {
               )}
               {n.body ? <p className="whitespace-pre-line">{n.body}</p> : null}
             </div>
-            <span className="nv-ai-note shrink-0">{fmtDate(n.createdAt)}</span>
+            <span className="flex shrink-0 flex-col items-end gap-1">
+              <span className="nv-ai-note">{fmtDate(n.createdAt)}</span>
+              <button type="button" className="text-link text-xs" onClick={() => void mark(n.readAt ? { ids: [n.id], unread: true } : { ids: [n.id] })}>
+                {n.readAt ? "标为未读" : "标为已读"}
+              </button>
+            </span>
           </li>
         ))}
       </ul>

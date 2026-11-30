@@ -3,7 +3,8 @@ import { prisma } from "@pm-collab/db/prisma";
 import type { SessionUser } from "../auth";
 import { result } from "../nova/result";
 import { createApiToken, revokeApiToken } from "../api-tokens";
-import { isApiScope } from "../api-tokens/scopes";
+import { isApiScope, isReadScope } from "../api-tokens/scopes";
+import { can } from "../permissions";
 import { CONN_STATE_LABEL, connState, normalizeBaseUrl, presetOf, testPrompt } from "../shared/agent-clients";
 
 /**
@@ -76,6 +77,15 @@ export async function createConnection(session: SessionUser, body: Record<string
   if (session.isDemo || session.demoKind) return result({ error: "体验账号不能接入本机 Agent" }, { status: 403 });
   const input = readInput(body);
   if ("error" in input) return result({ error: input.error }, { status: 400 });
+  // 11-29：勾了企业不开放、或本人没有的写权限，直接去掉，不再整张令牌建不出来
+  const { allowedScopes, policyForUser } = await import("../api-tokens/policy");
+  const policy = await policyForUser(session.id);
+  if (!policy.allowTokens) return result({ error: "你所在的企业已关闭个人 API 令牌（MCP / 开放接口），请联系企业管理员" }, { status: 403 });
+  const allowed = allowedScopes(policy);
+  const kept: typeof input.scopes = [];
+  for (const s of input.scopes) if (allowed.includes(s) && (isReadScope(s) || (await can(session, s)))) kept.push(s);
+  if (!kept.length) return result({ error: "你勾选的权限企业都没有开放，或你本人没有" }, { status: 400 });
+  input.scopes = kept;
   if ((await prisma.agentConnection.count({ where: { userId: session.id } })) >= MAX_CONNECTIONS) return result({ error: `最多接入 ${MAX_CONNECTIONS} 个 Agent` }, { status: 400 });
   let t;
   try {
@@ -165,7 +175,10 @@ export async function recordClient(tokenId: string, info: unknown) {
   const i = (info && typeof info === "object" ? info : {}) as { name?: unknown; version?: unknown };
   const name = String(i.name || "").slice(0, 80) || null;
   const version = String(i.version || "").slice(0, 40) || null;
-  await prisma.agentConnection.updateMany({ where: { tokenId }, data: { clientName: name, clientVersion: version, lastSeenAt: new Date() } });
+  const now = new Date();
+  await prisma.agentConnection.updateMany({ where: { tokenId }, data: { clientName: name, clientVersion: version, lastSeenAt: now } });
+  // 11-29：Agent 读到配置后会自动握手，这就算连上了，不必再让用户发测试指令（还没验证过的才写，不覆盖测试结果）
+  await prisma.agentConnection.updateMany({ where: { tokenId, verifiedAt: null }, data: { verifiedAt: now, testCode: null, testExpiresAt: null, testDetail: "Agent 已自动连上" } });
 }
 
 /** 每次调用刷新「最近使用」（一分钟内只写一次） */

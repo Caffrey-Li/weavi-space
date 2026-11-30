@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useState } from "react";
+import { SettingRow } from "@/components/ui/SettingRow";
 import { useToast } from "@/components/ui/Toast";
 
 type Budget = {
@@ -49,7 +50,7 @@ export function AgentBudgetCard({ enterpriseId }: { enterpriseId: string }) {
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
-    if (!f) return;
+    if (!f || !b || busy || JSON.stringify(f) === JSON.stringify(toForm(b))) return;
     setBusy(true);
     try {
       const r = await fetch("/api/ai/agent-budget", {
@@ -68,20 +69,22 @@ export function AgentBudgetCard({ enterpriseId }: { enterpriseId: string }) {
   }
 
   if (!b || !f) return null;
+  const dirty = JSON.stringify(f) !== JSON.stringify(toForm(b));
   return (
     <section className="nv-set-section" aria-labelledby={`${id}-h`}>
       <header>
         <h2 id={`${id}-h`}>小围动手预算 · {b.enterpriseName}</h2>
-        <p>对{b.enterpriseName}的所有成员生效，用企业模型和个人模型都按这里限制。全系统同时最多运行 3 个任务。</p>
+        <p>
+          今天自动化规则已运行 {b.runsToday} / {b.ruleRunsPerDay} 次，本月动手用了 {b.monthTokens.toLocaleString()} token
+        </p>
       </header>
-      <form className="nv-set-form" onSubmit={save} noValidate>
-        <div className="nv-agt-grid nv-agt-budget">
+      <form onSubmit={save} noValidate>
+        <div className="nv-srows">
           {FIELDS.map((x) => (
-            <label key={x.key} className="nv-set-field" htmlFor={`${id}-${x.key}`}>
-              {x.label}
+            <SettingRow key={x.key} label={x.label} hint={`${b.range[x.key][0].toLocaleString()}～${b.range[x.key][1].toLocaleString()}`} htmlFor={`${id}-${x.key}`}>
               <input
                 id={`${id}-${x.key}`}
-                className="input"
+                className="input nv-srow-num"
                 type="number"
                 inputMode="numeric"
                 min={b.range[x.key][0]}
@@ -89,24 +92,24 @@ export function AgentBudgetCard({ enterpriseId }: { enterpriseId: string }) {
                 value={f[x.key]}
                 onChange={(e) => setF({ ...f, [x.key]: e.target.value })}
               />
-              <small>
-                {b.range[x.key][0].toLocaleString()}～{b.range[x.key][1].toLocaleString()}
-              </small>
-            </label>
+            </SettingRow>
           ))}
+          <SettingRow label="允许成员建自动化规则">
+            <label className="nv-switch">
+              <input type="checkbox" checked={f.allowRules} aria-label="允许成员建自动化规则" onChange={(e) => setF({ ...f, allowRules: e.target.checked })} />
+              <span aria-hidden="true" />
+            </label>
+          </SettingRow>
         </div>
-        <label className="nv-switch">
-          <input type="checkbox" checked={f.allowRules} onChange={(e) => setF({ ...f, allowRules: e.target.checked })} />
-          <span aria-hidden="true" />
-          允许成员建自动化规则
-        </label>
-        <p className="nv-set-hint">
-          今天：自动化规则已运行 {b.runsToday} / {b.ruleRunsPerDay} 次 · 本月小围动手 {b.monthTokens.toLocaleString()} token（企业模型的用量另计入成员 token 定额）
-        </p>
-        <div>
-          <button type="submit" className="btn-primary nv-head-btn" disabled={busy}>
-            保存
+        <div className="nv-srow-foot">
+          <button type="submit" className="btn-primary nv-head-btn" disabled={!dirty || busy} aria-busy={busy || undefined}>
+            {busy ? "保存中…" : "保存"}
           </button>
+          {dirty ? (
+            <button type="button" className="btn-ghost nv-head-btn" disabled={busy} onClick={() => setF(toForm(b))}>
+              还原
+            </button>
+          ) : null}
         </div>
       </form>
     </section>

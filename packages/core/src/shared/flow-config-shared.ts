@@ -1,6 +1,8 @@
 import { REQ_STATUS } from "./constants";
 import { LOCKED_REQ_STATUSES, parseHiddenStatuses } from "./req-stages-shared";
 
+const STAGE_OF_KEY: Record<string, string> = Object.fromEntries(REQ_STATUS.map((s) => [s.key, s.stage]));
+
 /**
  * T41 研发流程配置（前后端共用，不能引 prisma）。
  * 状态 key 固定（自动流转、交付、评审都按 key 判断），可配置的是：停用哪些状态、状态显示名称、是否必须评审。
@@ -10,10 +12,87 @@ import { LOCKED_REQ_STATUSES, parseHiddenStatuses } from "./req-stages-shared";
 
 export type FlowMode = "kanban" | "scrum" | "phase";
 export const FLOW_MODES: { key: FlowMode; label: string; desc: string }[] = [
-  { key: "kanban", label: "看板", desc: "持续流动，按发版节奏上线（原来的方式）" },
-  { key: "scrum", label: "Scrum 迭代", desc: "按 1–4 周迭代规划需求；看板默认只看当前迭代，迭代结束时未完成的一键挪到下一期" },
-  { key: "phase", label: "阶段式", desc: "按 需求 → 设计 → 开发 → 测试 → 上线 的里程碑推进，项目概览显示各阶段进度" },
+  { key: "kanban", label: "看板", desc: "需求在看板上按状态持续流动，做完的随发版上线；可以给「开发中」「测试中」设在制品上限" },
+  { key: "scrum", label: "Scrum 迭代", desc: "项目多一个「迭代」标签，按时间盒把需求排进迭代；可设迭代周期、看板是否只看当前迭代、迭代结束时未完成的去哪" },
+  { key: "phase", label: "阶段式", desc: "按 需求 → 开发 → 测试 → 上线 的里程碑推进，项目概览显示各里程碑进度；可要求不跳阶段、全部需求一起进入下一阶段" },
 ];
+
+/**
+ * 11-29 各研发模式自己的设置（只在企业级配置，项目按自己生效的模式取对应那一组）：
+ * - 看板：在制品上限（项目内某状态最多多少条需求，0 = 不限）；
+ * - Scrum：迭代周期（新建迭代默认几周）、看板默认只看进行中的迭代、迭代结束时未完成的需求挪到下一期还是放回待规划；
+ * - 阶段式：不能跳阶段（需求 → 测试这类跨段推进要先经过中间阶段）、整体推进（项目里其他需求都完成上一阶段，才能有需求进入下一阶段）。
+ */
+export const WIP_STATUSES = ["dev_in_progress", "test_in_progress"] as const;
+export const WIP_MAX = 999;
+export type ModeOptions = {
+  kanban: { wip: Partial<Record<(typeof WIP_STATUSES)[number], number>> };
+  scrum: { weeks: number; boardCurrentOnly: boolean; carryOver: "next" | "backlog" };
+  phase: { noSkip: boolean; wholeProject: boolean };
+};
+export const DEFAULT_MODE_OPTIONS: ModeOptions = {
+  kanban: { wip: {} },
+  scrum: { weeks: 2, boardCurrentOnly: true, carryOver: "next" },
+  phase: { noSkip: false, wholeProject: false },
+};
+
+export function parseModeOptions(raw: unknown): ModeOptions {
+  let v: unknown = raw;
+  if (typeof raw === "string") {
+    try {
+      v = JSON.parse(raw || "{}");
+    } catch {
+      v = {};
+    }
+  }
+  const o = (v && typeof v === "object" ? v : {}) as Record<string, Record<string, unknown> | undefined>;
+  const k = o.kanban || {}, s = o.scrum || {}, p = o.phase || {};
+  const wipIn = (k.wip && typeof k.wip === "object" ? k.wip : {}) as Record<string, unknown>;
+  const wip: ModeOptions["kanban"]["wip"] = {};
+  for (const st of WIP_STATUSES) {
+    const n = Math.floor(Number(wipIn[st]));
+    if (Number.isFinite(n) && n > 0) wip[st] = Math.min(n, WIP_MAX);
+  }
+  const weeks = Math.floor(Number(s.weeks));
+  return {
+    kanban: { wip },
+    scrum: {
+      weeks: weeks >= 1 && weeks <= 4 ? weeks : DEFAULT_MODE_OPTIONS.scrum.weeks,
+      boardCurrentOnly: s.boardCurrentOnly !== false,
+      carryOver: s.carryOver === "backlog" ? "backlog" : "next",
+    },
+    phase: { noSkip: p.noSkip === true, wholeProject: p.wholeProject === true },
+  };
+}
+
+/** 一句话说明某模式现在的设置（项目流程弹窗等只读处用） */
+export function modeSummary(mode: FlowMode, o: ModeOptions, labels?: Record<string, string>): string {
+  if (mode === "kanban") {
+    const w = WIP_STATUSES.filter((s) => o.kanban.wip[s]).map((s) => `「${flowStatusLabel(s, labels)}」最多 ${o.kanban.wip[s]} 条`);
+    return w.length ? `在制品上限：${w.join("，")}` : "不限在制品数量";
+  }
+  if (mode === "scrum") return `迭代默认 ${o.scrum.weeks} 周；看板${o.scrum.boardCurrentOnly ? "默认只看进行中的迭代" : "默认看全部需求"}；迭代结束时未完成的${o.scrum.carryOver === "backlog" ? "放回待规划" : "挪到下一期"}`;
+  const rules = [o.phase.noSkip ? "不能跳阶段" : "", o.phase.wholeProject ? "全部需求完成上一阶段才能进入下一阶段" : ""].filter(Boolean);
+  return `项目概览显示里程碑进度${rules.length ? `；${rules.join("，")}` : ""}`;
+}
+
+const STAGE_ORDER = ["req", "dev", "test", "online"];
+const STAGE_NAME: Record<string, string> = { req: "需求", dev: "开发", test: "测试", online: "上线" };
+
+/** 阶段式「不能跳阶段」：往前跨过整段时返回被跳过的阶段名，否则 null（往回走、取消不管） */
+export function skippedStage(from: string, to: string): string | null {
+  const a = STAGE_ORDER.indexOf(STAGE_OF_KEY[from] || ""), b = STAGE_ORDER.indexOf(STAGE_OF_KEY[to] || "");
+  if (a < 0 || b < 0 || b - a < 2) return null;
+  return STAGE_NAME[STAGE_ORDER[a + 1]];
+}
+
+/** 阶段式「整体推进」：进入某一段前，项目里其他需求至少要到哪个状态（完成上一段） */
+export function wholeProjectFloor(from: string, to: string): { stage: string; floor: string } | null {
+  const a = STAGE_ORDER.indexOf(STAGE_OF_KEY[from] || ""), b = STAGE_ORDER.indexOf(STAGE_OF_KEY[to] || "");
+  if (a < 0 || b <= a || b === 0) return null;
+  const floor = { dev: "req_done", test: "dev_done", online: "test_done" }[STAGE_ORDER[b]];
+  return floor ? { stage: STAGE_NAME[STAGE_ORDER[b - 1]], floor } : null;
+}
 
 /**
  * T43 关卡：改状态时检查（看板拖动、状态菜单、开放接口、自动推进）。key = 「进入哪一段:检查什么」。
@@ -69,6 +148,8 @@ export type EnterpriseFlow = {
   allowProjectGates: boolean;
   /** T54 默认评审岗位 */
   reviewerRoles: string[];
+  /** 11-29 各研发模式自己的设置 */
+  modeOptions: ModeOptions;
 };
 export type ProjectFlow = { hidden: string[]; reviewRequired: boolean | null; mode?: FlowMode | null; designStage?: boolean | null; gates?: GateKey[]; reviewerIds?: string[] };
 export type EffectiveFlow = {
@@ -80,6 +161,8 @@ export type EffectiveFlow = {
   mode: FlowMode;
   designStage: boolean;
   gates: GateKey[];
+  /** 生效模式（及其他模式）的设置，来自企业 */
+  modeOptions: ModeOptions;
 };
 
 export const DEFAULT_ENTERPRISE_FLOW: EnterpriseFlow = {
@@ -94,6 +177,7 @@ export const DEFAULT_ENTERPRISE_FLOW: EnterpriseFlow = {
   allowProjectMode: true,
   allowProjectGates: true,
   reviewerRoles: [],
+  modeOptions: DEFAULT_MODE_OPTIONS,
 };
 
 /** T54 评审人配置（JSON 字符串数组）：去重、只留短 id，最多 30 个 */
@@ -166,7 +250,7 @@ export function resolveFlow(systemHidden: readonly string[], ent: EnterpriseFlow
   let hidden = union(systemHidden, ent?.hidden, allowStages ? proj?.hidden : null, designStage ? null : ["req_design"]);
   if (!designStage) hidden = Array.from(new Set([...hidden, "req_design"]));
   const gates = parseGates([...(ent?.gates || []), ...(allowGates ? proj?.gates || [] : [])]);
-  const base = { hidden, labels: ent?.labels || {}, mode, designStage: designStage && !hidden.includes("req_design"), gates };
+  const base = { hidden, labels: ent?.labels || {}, mode, designStage: designStage && !hidden.includes("req_design"), gates, modeOptions: ent?.modeOptions || DEFAULT_MODE_OPTIONS };
   if (proj && proj.reviewRequired !== null && allowReview) return { ...base, reviewRequired: proj.reviewRequired, reviewSource: "project" };
   if (ent?.reviewRequired) return { ...base, reviewRequired: true, reviewSource: "enterprise" };
   return { ...base, reviewRequired: false, reviewSource: ent ? "enterprise" : "default" };
@@ -207,6 +291,7 @@ type FlowRow = {
   allowProjectMode?: boolean;
   allowProjectGates?: boolean;
   reviewerRoles?: string;
+  modeOptions?: string;
 };
 
 export function enterpriseFlowFromRow(row: FlowRow | null): EnterpriseFlow {
@@ -223,6 +308,7 @@ export function enterpriseFlowFromRow(row: FlowRow | null): EnterpriseFlow {
     allowProjectMode: row.allowProjectMode ?? true,
     allowProjectGates: row.allowProjectGates ?? true,
     reviewerRoles: parseIdList(row.reviewerRoles ?? "[]"),
+    modeOptions: parseModeOptions(row.modeOptions ?? "{}"),
   };
 }
 

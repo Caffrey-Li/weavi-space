@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { NewRequirementButton } from "@/components/requirements/NewRequirementButton";
 import { BatchSyncButton } from "@/components/feishu/BatchSyncButton";
+import { CloudDocSyncButton } from "@/components/feishu/CloudDocSyncButton";
 import { RequirementFilters } from "@/components/requirements/RequirementFilters";
 import { RequirementPoolTable } from "@/components/requirements/RequirementPoolTable";
 import { StageTabs } from "@/components/requirements/StageTabs";
@@ -126,6 +127,7 @@ export async function PoolView({
                   <DisplayPanel props={project ? ["status", "priority", "owner", "due"] : ["status", "priority", "owner", "due", "project"]} />
                 </HeadPopover>
                 {canCreate && !mine ? <BatchSyncButton target="requirement" projectId={project?.id} /> : null}
+                {canCreate && !mine ? <CloudDocSyncButton target="requirement" projectId={project?.id} /> : null}
                 {canCreate && !mine ? (
                   <NewRequirementButton defaultProjectId={project?.id} lockProject={Boolean(project)} icon={null} className="btn-primary nv-head-btn" />
                 ) : null}

@@ -78,7 +78,7 @@ export function ReqStagesForm() {
     <div className="nv-set">
       <div className="nv-set-title">
         <h2>系统默认阶段</h2>
-        <p>全系统的底线：这里停用的阶段，所有企业和项目都不能用。企业和项目可以在此基础上再停用。勾选要使用的阶段：看板列、状态抽屉、状态菜单和需求池筛选只显示勾选的阶段。「需求中」「已上线」「已取消」必须保留。取消勾选时，处于该阶段的需求要迁移到其他阶段。</p>
+        <p>这里停用的阶段所有企业和项目都不能用；取消勾选时，该阶段的需求要迁到其他阶段。</p>
       </div>
       {error ? (
         <div role="alert" className="banner-error" tabIndex={-1}>

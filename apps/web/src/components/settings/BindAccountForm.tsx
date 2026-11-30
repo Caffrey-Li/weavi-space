@@ -3,6 +3,7 @@
 import { useEffect, useId, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Field } from "@/components/ui/Field";
+import { SettingRow } from "@/components/ui/SettingRow";
 
 export type BindStatus = { email: string | null; phone: string | null; needsBind: boolean; verify: { email: boolean; sms: boolean } };
 
@@ -56,7 +57,7 @@ export function BindAccountForm({ status }: { status: BindStatus }) {
   }
 
   return (
-    <div className="nv-set-form">
+    <>
       {error ? (
         <div role="alert" className="banner-error" tabIndex={-1}>
           {error}
@@ -67,17 +68,14 @@ export function BindAccountForm({ status }: { status: BindStatus }) {
           {note}
         </div>
       ) : null}
-      <div className="nv-set-grid">
-        <div className="nv-set-field">
-          <span>邮箱</span>
-          <input className="input" value={status.email || "未绑定"} disabled readOnly aria-label="已绑定的邮箱" />
-        </div>
-        <div className="nv-set-field">
-          <span>手机号</span>
-          <input className="input" value={status.phone || "未绑定"} disabled readOnly aria-label="已绑定的手机号" />
-        </div>
-      </div>
+      <SettingRow label="邮箱">
+        <span className="nv-srow-val">{status.email || "未绑定"}</span>
+      </SettingRow>
+      <SettingRow label="手机号">
+        <span className="nv-srow-val">{status.phone || "未绑定"}</span>
+      </SettingRow>
       {options.length ? (
+        <SettingRow hint={status.needsBind ? "至少绑定一个，之后用它加密码登录" : "已绑定的需要更换时请联系管理员"} stack>
         <form
           className="nv-set-form"
           noValidate
@@ -127,7 +125,8 @@ export function BindAccountForm({ status }: { status: BindStatus }) {
             </button>
           </div>
         </form>
+        </SettingRow>
       ) : null}
-    </div>
+    </>
   );
 }

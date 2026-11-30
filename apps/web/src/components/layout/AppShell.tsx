@@ -578,7 +578,7 @@ export function AppShell({
                   isAdmin={isAdmin}
                   isEntAdmin={isEntAdmin}
                 />
-                <main className="nv-main" id="app-main">
+                <main className="nv-main" id="app-main" data-section={section}>
                   {project ? (
                     <ProjectHeader
                       project={project}

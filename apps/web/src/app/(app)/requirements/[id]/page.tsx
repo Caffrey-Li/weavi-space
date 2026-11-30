@@ -18,6 +18,8 @@ import { requirementFlow } from "@pm-collab/core/requirements/flow";
 import { RequirementDocs, RequirementFlowBar } from "@/components/requirements/RequirementFlow";
 import { RequirementArtifacts } from "@/components/requirements/RequirementArtifacts";
 import { listArtifacts } from "@pm-collab/core/requirements/artifacts";
+import { requirementSections } from "@pm-collab/core/requirements/sections";
+import { RequirementSections } from "@/components/requirements/RequirementSections";
 import { listTasks, requirementPlan } from "@pm-collab/core/requirements/tasks";
 import { flowForRequirement } from "@pm-collab/core/flow/service";
 import { RequirementTasks } from "@/components/requirements/RequirementTasks";
@@ -40,13 +42,14 @@ export default async function RequirementDetailPage(props: { params: Promise<{ i
   // 数据范围之外的需求按不存在处理
   if (!session || !(await canSeeRequirement(session, { projectId: r.projectId, creatorId: r.creatorId, assigneeIds: r.assignees.map((a) => a.userId) }))) notFound();
   const { perms, logs } = await loadRequirementPageDetails(session, r);
-  const [flow, artifacts, taskList, plan, effFlow, codeLinks] = await Promise.all([
+  const [flow, artifacts, taskList, plan, effFlow, codeLinks, sections] = await Promise.all([
     requirementFlow(session, r.id),
     listArtifacts(session, r.id),
     listTasks(session, r.id),
     requirementPlan(session, r.id),
     flowForRequirement({ projectId: r.projectId, creatorId: r.creatorId }),
     requirementCode(session, r.id),
+    requirementSections(session, r.id),
   ]);
   const members = r.projectId
     ? (await prisma.projectMember.findMany({ where: { projectId: r.projectId, user: { isActive: true } }, select: { user: { select: { id: true, name: true } } }, take: 300 })).map((m) => m.user)
@@ -164,6 +167,7 @@ export default async function RequirementDetailPage(props: { params: Promise<{ i
         currentUserId={session?.id}
         isAdmin={session?.globalRole === "admin"}
         flowSlot={flow ? <RequirementFlowBar id={r.id} flow={flow} /> : null}
+        sectionsSlot={sections ? <RequirementSections sections={sections.sections} /> : null}
         docsSlot={
           <>
             {taskList && plan ? (
@@ -178,7 +182,6 @@ export default async function RequirementDetailPage(props: { params: Promise<{ i
                 docManager={flow ? <RequirementDocs id={r.id} flow={flow} canEdit={perms["requirements.edit"]} variant="manage" /> : null}
               />
             ) : null}
-            {flow && !flow.doc ? <RequirementDocs id={r.id} flow={flow} canEdit={perms["requirements.edit"]} /> : null}
             <ReviewPanel requirementId={r.id} />
           </>
         }

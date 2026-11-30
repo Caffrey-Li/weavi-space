@@ -68,7 +68,8 @@ export function GitConnectionsPanel() {
   return (
     <>
       {data.canEdit ? (
-        <div className="nv-git-head">
+        <div className="nv-git-head nv-srow-grouphead">
+          <h2>GitLab 连接</h2>
           <button type="button" className="btn-primary nv-head-btn" onClick={() => setEdit("new")}>
             <Plus size={14} aria-hidden="true" />
             新建连接

@@ -327,18 +327,6 @@ export function OrgTree({ orgs, members, canManage, isAdmin }: { orgs: OrgRow[];
           </>
         }
       />
-      <div className="nv-ptree-legend">
-        <span className="nv-ptree-legend-title">层级</span>
-        <span>
-          <span className="nv-tag is-neutral">系统</span>Weavi Space，唯一，不可修改
-        </span>
-        <span>
-          <span className="nv-tag is-info">企业</span>建在 Weavi Space 下
-        </span>
-        <span>
-          <span className="nv-tag is-neutral">部门</span>建在企业或部门下，可多级
-        </span>
-      </div>
       <div className="nv-pstruct-body">
         <div className="nv-pstruct-main">
           <div className="nv-ptree-head" aria-hidden="true">
@@ -354,7 +342,7 @@ export function OrgTree({ orgs, members, canManage, isAdmin }: { orgs: OrgRow[];
             {tree.map((n) => renderNode(n, 0))}
           </div>
           {orgs.length <= 1 && isAdmin && !adding ? (
-            <p className="nv-ptree-empty">还没有企业。点右上角「新建企业」，再在企业下建部门。</p>
+            <p className="nv-ptree-empty">还没有企业</p>
           ) : null}
         </div>
 
@@ -439,7 +427,7 @@ export function OrgTree({ orgs, members, canManage, isAdmin }: { orgs: OrgRow[];
                     <span className="nv-pfield-label">
                       直属成员 <span className="nv-pfield-count">{nodeDirect.length} · 含下级 {nodeTotal}</span>
                     </span>
-                    {nodeDirect.length === 0 ? <p className="nv-pfield-empty">没有直属成员。在「成员管理」里编辑账号可以调整所属组织。</p> : null}
+                    {nodeDirect.length === 0 ? <p className="nv-pfield-empty">没有直属成员</p> : null}
                     <ul className="nv-pstruct-reqs">
                       {nodeDirect.slice(0, 3).map((u) => (
                         <li key={u.id}>
@@ -477,8 +465,7 @@ export function OrgTree({ orgs, members, canManage, isAdmin }: { orgs: OrgRow[];
           ) : (
             <div className="nv-pstruct-hint">
               <Network size={20} aria-hidden="true" />
-              <p>点击左侧的企业或部门，在这里改名称、调整上级、查看成员。</p>
-              <p className="nv-prod-muted">账号属于哪个企业 / 部门，在「成员管理」里编辑账号时选择；没有所属组织的账号算在 Weavi Space 下。</p>
+              <p>选择左侧的企业或部门，查看和编辑</p>
             </div>
           )}
         </aside>

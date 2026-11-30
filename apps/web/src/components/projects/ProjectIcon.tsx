@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { projectTone } from "@/lib/project-tone";
 
 export { projectTone };
@@ -19,8 +19,11 @@ export function ProjectIcon({
   className?: string;
 }) {
   const [failed, setFailed] = useState(false);
+  const img = useRef<HTMLImageElement>(null);
   useEffect(() => {
-    setFailed(false);
+    // 服务端渲染的图片可能在页面水合前就加载失败，onError 错过了：挂载后再看一眼
+    const el = img.current;
+    setFailed(Boolean(el && el.complete && el.naturalWidth === 0));
   }, [src]);
 
   const letter = (name || "?").slice(0, 1).toUpperCase();
@@ -30,6 +33,7 @@ export function ProjectIcon({
     return (
       // eslint-disable-next-line @next/next/no-img-element
       <img
+        ref={img}
         src={src!}
         alt={name}
         title={name}

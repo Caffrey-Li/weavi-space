@@ -3,6 +3,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { Modal, ModalCancelButton } from "@/components/ui/Modal";
+import { isFeishuSetupError } from "./FeishuSetupGuide";
 
 export type FieldDef = { key: string; label: string; required?: boolean; multi?: boolean };
 type MapValue = string | string[];
@@ -81,11 +82,23 @@ export function LinkModal({
   link,
   onClose,
   onSaved,
+  onNeedSetup,
+  preset,
+  existing,
+  onSyncExisting,
 }: {
+  /** 读取表格时报「没有配置飞书应用」：交给上层关掉本弹窗、弹配置指引 */
+  onNeedSetup?: (message: string) => void;
   fieldsByTarget: Record<Target, FieldDef[]>;
   link: (LinkView & { id: string; lastPullAt?: string | null }) | null;
   onClose: () => void;
-  onSaved: (name: string) => void;
+  /** 保存成功：新建时带回新连接 id，上层接着「从飞书拉取」 */
+  onSaved: (name: string, id?: string) => void;
+  /** 新建时的默认值（需求池 / Bug 页面打开时按当前页面带入） */
+  preset?: { target?: Target; projectId?: string };
+  /** 已有的连接：粘贴的表格已经连接过时，直接同步那个连接，不再重复新建 */
+  existing?: { id: string; name: string; url: string; tableId: string; target?: Target }[];
+  onSyncExisting?: (id: string, name: string) => void;
 }) {
   const baseId = useId();
   const [projects, setProjects] = useState<ProjectOpt[]>([]);
@@ -93,9 +106,9 @@ export function LinkModal({
   const [name, setName] = useState(link?.name || "");
   const [url, setUrl] = useState(link?.url || "");
   // 导入到需求池 / Bug；所属项目（可不选 = 公共池）；不选项目时可以只选产品
-  const [target, setTarget] = useState<Target>(link?.target || "requirement");
+  const [target, setTarget] = useState<Target>(link?.target || preset?.target || "requirement");
   const fields = fieldsByTarget[target];
-  const [projectId, setProjectId] = useState(link?.projectId || "");
+  const [projectId, setProjectId] = useState(link?.projectId || preset?.projectId || "");
   const [productId, setProductId] = useState(link?.productId || "");
   const [autoSync, setAutoSync] = useState<AutoSync>(link?.autoSync || "off");
   const [autoEvery, setAutoEvery] = useState(link?.autoEvery || 60);
@@ -138,6 +151,7 @@ export function LinkModal({
     const d = await res.json().catch(() => ({}));
     setReading(false);
     if (!res.ok) {
+      if (onNeedSetup && isFeishuSetupError(d.error)) return onNeedSetup(d.error);
       setInfo(null);
       setReadErr(d.error || "读取失败");
       lastRead.current = "";
@@ -158,9 +172,16 @@ export function LinkModal({
     if (!name.trim()) setName(i.tables.find((t) => t.id === i.tableId)?.title || "");
   }
 
+  // 引导式：新建时先只填链接，读取成功后再展开其余设置
+  const expanded = Boolean(link || info);
+  const baseUrl = (u: string) => u.trim().split(/[?#]/)[0].replace(/\/+$/, "");
+  const dup = !link && info ? existing?.find((l) => baseUrl(l.url) === baseUrl(url) && l.tableId === tableId) : undefined;
+
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     if (busy) return;
+    if (!info && !link) return void inspect(url, undefined, true);
+    if (dup) return onSyncExisting?.(dup.id, dup.name);
     if (!info) return setError(readErr || "请先粘贴表格链接并等待读取完成");
     if (!asList(mapping.title).length) return setError("请为「标题」选择对应的列");
     setBusy(true);
@@ -185,7 +206,7 @@ export function LinkModal({
     const d = await res.json().catch(() => ({}));
     setBusy(false);
     if (!res.ok) return setError(d.error || "保存失败");
-    onSaved(name.trim());
+    onSaved(name.trim(), d.id);
   }
 
   /** 切换导入目标：去掉新目标没有的字段，新目标独有的字段按表头重新猜 */
@@ -225,17 +246,14 @@ export function LinkModal({
   return (
     <Modal open onClose={onClose} title={link ? "编辑表格连接" : "新建表格连接"} dirty={dirty} busy={busy} panelClassName="nv-prod-modal nv-ftab-modal">
       <form onSubmit={submit} className="nv-pform" noValidate>
-        <p className="nv-pform-intro">粘贴飞书电子表格或多维表格的链接，选择导入到需求池还是 Bug、所属项目或产品，再把各列对应到系统字段。</p>
+        <p className="nv-pform-intro">{expanded ? "确认导入设置和字段对应，保存后立即从飞书拉取。" : "第 1 步：粘贴飞书电子表格或多维表格的链接，读取成功后再设置导入方式。"}</p>
         <div className="nv-pform-body">
           {error ? (
             <div role="alert" className="banner-error" tabIndex={-1}>
               {error}
             </div>
           ) : null}
-          <label className="nv-pfield" htmlFor={`${baseId}-name`}>
-            <span className="nv-pfield-label">连接名称</span>
-            <input id={`${baseId}-name`} className="input" value={name} maxLength={60} placeholder="如：客户需求收集" data-initial-focus="" onChange={(e) => setName(e.target.value)} />
-          </label>
+
           <div className="nv-pfield">
             <label className="nv-pfield-label" htmlFor={`${baseId}-url`}>
               表格链接
@@ -245,6 +263,7 @@ export function LinkModal({
               className="input"
               value={url}
               placeholder="https://xxx.feishu.cn/base/… 或 /sheets/…"
+              data-initial-focus=""
               spellCheck={false}
               onChange={(e) => setUrl(e.target.value)}
               onBlur={() => void inspect(url, undefined, !link || url !== link.url)}
@@ -270,6 +289,17 @@ export function LinkModal({
               ) : null}
             </div>
           </div>
+          {dup ? (
+            <div className="info-banner tone-info" role="status">
+              <p className="info-banner-title">这个表格已经连接为「{dup.name}」，不用重复配置，点「立即同步」直接从飞书拉取。</p>
+            </div>
+          ) : null}
+          {expanded && !dup ? (
+          <>
+          <label className="nv-pfield" htmlFor={`${baseId}-name`}>
+            <span className="nv-pfield-label">连接名称</span>
+            <input id={`${baseId}-name`} className="input" value={name} maxLength={60} placeholder="如：客户需求收集" onChange={(e) => setName(e.target.value)} />
+          </label>
           <div className="nv-ftab-two">
             <div className="nv-pfield">
               <span className="nv-pfield-label" id={`${baseId}-target`}>
@@ -491,13 +521,25 @@ export function LinkModal({
             <input type="checkbox" checked={appendOnPush} onChange={(e) => setAppendOnPush(e.target.checked)} />
             回写时，把导入范围内新建、表格中还没有的{noun}追加到表格末尾（写入标题和勾选的列）
           </label>
+          </>
+          ) : null}
         </div>
         <div className="nv-pform-foot">
-          <span className="nv-pform-note">保存后在列表中「从飞书拉取」，先预览再导入</span>
+          <span className="nv-pform-note">{link ? "" : "只从飞书拉取新增和变化的行，表格里删掉的行不会删除系统记录"}</span>
           <ModalCancelButton className="btn-secondary nv-head-btn" />
-          <button type="submit" className="btn-primary nv-head-btn" disabled={busy || reading} aria-busy={busy || undefined}>
-            {busy ? "保存中…" : link ? "保存" : "保存连接"}
-          </button>
+          {dup ? (
+            <button type="button" className="btn-primary nv-head-btn" onClick={() => onSyncExisting?.(dup.id, dup.name)}>
+              立即同步
+            </button>
+          ) : expanded ? (
+            <button type="submit" className="btn-primary nv-head-btn" disabled={busy || reading} aria-busy={busy || undefined}>
+              {busy ? "保存中…" : link ? "保存" : "保存并同步"}
+            </button>
+          ) : (
+            <button type="button" className="btn-primary nv-head-btn" disabled={reading || !url.trim()} aria-busy={reading || undefined} onClick={() => void inspect(url, undefined, true)}>
+              {reading ? "读取中…" : "读取表格"}
+            </button>
+          )}
         </div>
       </form>
     </Modal>

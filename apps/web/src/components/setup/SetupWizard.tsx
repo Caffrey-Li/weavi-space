@@ -16,7 +16,7 @@ const STEPS: { key: Step; label: string }[] = [
 const NEXT_TODO = [
   { label: "邀请成员", where: "组织 · 成员管理", href: "/members" },
   { label: "配置邮箱发信（邀请、验证码）", where: "设置 · 登录管理", href: "/system/login" },
-  { label: "配置 AI 模型", where: "设置 · 模型管理", href: "/settings/models" },
+  { label: "配置企业 AI 模型", where: "设置 · 企业模型", href: "/system/models" },
   { label: "加一个备用超管", where: "设置 · 系统超管", href: "/system/admins" },
   { label: "给同事发体验链接（演示组织）", where: "设置 · 演示体验", href: "/system/demo" },
 ];

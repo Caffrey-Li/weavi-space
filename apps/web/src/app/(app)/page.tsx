@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Suspense } from "react";
 import { format, formatDistanceToNowStrict, isToday, isYesterday } from "date-fns";
 import { zhCN } from "date-fns/locale";
 import { getSession } from "@/lib/auth";
@@ -6,6 +7,7 @@ import { loadWorkbenchData } from "@pm-collab/core/workbench/home-query";
 import { loadRoleWorkbench } from "@pm-collab/core/workbench/role-workbench";
 import { Avatar } from "@/components/ui/Avatar";
 import { RoleChip, RoleWorkbenchBody, summaryLine } from "@/components/workbench/RoleWorkbench";
+import { QuickCards, QuickCardsSkeleton } from "@/components/workbench/QuickCards";
 
 function greeting(d: Date) {
   const h = d.getHours();
@@ -88,7 +90,15 @@ export default async function WorkbenchPage() {
           </div>
         ) : null}
       </header>
-      <RoleWorkbenchBody data={data} extraSide={activity} />
+      <RoleWorkbenchBody
+        data={data}
+        extraSide={activity}
+        afterKpis={
+          <Suspense fallback={<QuickCardsSkeleton />}>
+            <QuickCards user={user} />
+          </Suspense>
+        }
+      />
     </div>
   );
 }

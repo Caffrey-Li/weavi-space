@@ -5,48 +5,54 @@ import { useRouter } from "next/navigation";
 import { Modal, ModalCancelButton } from "@/components/ui/Modal";
 import { useConfirm } from "@/components/ui/Confirm";
 import { useToast } from "@/components/ui/Toast";
-import { AgentBudgetCard } from "./AgentBudgetCard";
-import { AiImageEntry } from "./AiImageEntry";
 
 type ModelTest = { ok: boolean; at: string; ttftMs: number | null; totalMs: number; tokensPerSec: number | null; thinking: boolean; reply: string; error: string | null };
-type Cred = { id: string; ownerType: string; provider: string; providerLabel: string; name: string; baseUrl: string; keyMasked: string; models: string[]; enabled: boolean; testResults?: Record<string, ModelTest>; remoteModels?: string[] };
+type Cred = { id: string; ownerType: string; provider: string; providerLabel: string; name: string; baseUrl: string; keyMasked: string; needsKey?: boolean; models: string[]; enabled: boolean; testResults?: Record<string, ModelTest>; remoteModels?: string[] };
 type ConnectResult = { ok: boolean; ms: number; models: number; error: string | null };
 const sec = (ms: number | null) => (ms == null ? "—" : `${(ms / 1000).toFixed(1)} 秒`);
-function testLine(t: ModelTest) {
-  if (!t.ok) return t.error || "不可用";
-  return [`首字 ${sec(t.ttftMs)}`, t.tokensPerSec ? `${t.tokensPerSec} token/秒` : "", t.thinking ? "会先思考" : ""].filter(Boolean).join(" · ");
-}
-type Member = { id: string; name: string; email: string; custom: boolean; period: string | null; limit: number | null; used: number };
 type Data = {
   providers: readonly { key: string; label: string; baseUrl: string }[];
   personal: Cred[];
-  enterprise: null | { id: string; name: string; list: { id: string; name: string }[]; credentials: Cred[]; defaultQuota: { period: string; limit: number } | null; members: Member[] };
+  enterprise: null | { id: string; name: string; list: { id: string; name: string }[]; credentials: Cred[]; defaultQuota: { period: string; limit: number } | null; members: unknown[] };
   periods: Record<string, string>;
 };
 
 /**
- * 设置 · 个人 · 模型管理：
+ * 设置 · AI 能力 · 我的模型：
  * - 我的模型：填厂商和 API Key，系统用 Key 拉取可用模型，勾选后在 AI 助手里可选；
- * - 企业模型（企业超管）：企业成员共用，按成员设置每天 / 每周 / 每月的 token 定额，用完后该模型对他不可选。
+ * - 企业模型（企业超管）：企业成员共用；成员 token 定额、小围动手预算 11-29（八）拆到「系统 · 成员定额」（MemberQuotas）。
  * Key 加密保存，保存后只显示掩码。
  */
-export function ModelManagement({ initial }: { initial: Data }) {
+/** scope=personal 只有「我的模型」（设置）；scope=enterprise 只有企业模型卡片和「复制到其他企业」（系统） */
+export function ModelManagement({ initial, scope = "personal" }: { initial: Data; scope?: "personal" | "enterprise" }) {
   const router = useRouter();
   const toast = useToast();
   const confirm = useConfirm();
   const id = useId();
   const [data, setData] = useState(initial);
   useEffect(() => setData(initial), [initial]);
+  // 11-29（八）成员定额 / 动手预算拆到独立页：旧链接 /system/models#quota 之类跳过去（? 参数的旧链接由页面服务端跳转）
+  useEffect(() => {
+    if (scope === "enterprise" && /^#(quotas?|budget|agent-budget)$/.test(window.location.hash)) {
+      const ent = new URLSearchParams(window.location.search).get("enterprise");
+      router.replace(`/system/quotas${ent ? `?enterprise=${encodeURIComponent(ent)}` : ""}`);
+    }
+  }, [scope, router]);
   const [adding, setAdding] = useState<null | "user" | "enterprise">(null);
   const [form, setForm] = useState({ provider: "anthropic", name: "", baseUrl: "", apiKey: "" });
   const [picking, setPicking] = useState<Cred | null>(null);
   const [chosen, setChosen] = useState<string[]>([]);
-  const [quota, setQuota] = useState<null | { userId: string; name: string; period: string; limit: string }>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   // 连接测试：正在测的凭据 id，以及最近一次的连接结果
   const [testing, setTesting] = useState<string | null>(null);
   const [connect, setConnect] = useState<Record<string, ConnectResult>>({});
+  // 复制到其他企业（只有系统超管能看到多个企业）：null = 没打开，数组 = 已勾选的目标企业
+  const [copyTo, setCopyTo] = useState<string[] | null>(null);
+  // 填写 / 更换 API Key（复制过来的企业模型没有 Key，要在本企业补填）
+  const [keyFor, setKeyFor] = useState<Cred | null>(null);
+  const [keyInput, setKeyInput] = useState("");
+  const [keyError, setKeyError] = useState("");
 
   async function runTest(c: Cred, model?: string) {
     setTesting(c.id);
@@ -116,161 +122,250 @@ export function ModelManagement({ initial }: { initial: Data }) {
     } else toast.error("删除失败");
   }
 
-  async function saveQuota(e: React.FormEvent) {
-    e.preventDefault();
-    if (!quota || !data.enterprise) return;
-    setBusy(true);
-    const res = await fetch("/api/ai/quotas", {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ enterpriseId: data.enterprise.id, userId: quota.userId, period: quota.period, tokenLimit: quota.limit === "" ? null : Number(quota.limit) }),
+  async function copyConfig(targets: string[]) {
+    const ent = data.enterprise;
+    if (!ent || !targets.length) return;
+    const names = ent.list.filter((e) => targets.includes(e.id)).map((e) => e.name);
+    setCopyTo(null);
+    const ok = await confirm({
+      title: `把「${ent.name}」的配置复制到 ${names.length} 个企业？`,
+      body: (
+        <>
+          <p>将覆盖：{names.join("、")}。</p>
+          <p className="mt-2">这些企业的企业模型名单会替换成这里的 {ent.credentials.length} 个（服务商、接口地址、模型），成员默认 token 定额、小围动手预算也改成和这里一样；成员单独设置的定额不动。</p>
+          <p className="mt-2">
+            <b>API Key 不复制</b>：目标企业原来有同服务商、同接口地址的模型时沿用它自己的 Key，其余显示「待填 Key」，要到目标企业补填后才能用，费用记在各企业自己的 Key 上。
+          </p>
+          <p className="mt-2">覆盖后不能撤销。</p>
+        </>
+      ),
+      confirmLabel: "复制并覆盖",
+      tone: "danger",
     });
+    if (!ok) return setCopyTo(targets);
+    setBusy(true);
+    const res = await fetch("/api/ai/enterprise-copy", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ from: ent.id, to: targets }) });
     const d = await res.json().catch(() => ({}));
     setBusy(false);
-    if (!res.ok) return toast.error(d.error || "保存失败");
-    toast.success("已保存定额");
-    setQuota(null);
+    if (!res.ok) return toast.error(d.error || "复制失败");
+    const need = Number(d.needKey) || 0;
+    if (need) toast.success(`已复制到 ${names.join("、")}；${need} 个模型待填 Key，请到目标企业补填`);
+    else toast.success(`已复制到 ${names.join("、")}${d.credentials ? "，Key 都沿用了目标企业原来的" : ""}`);
+  }
+
+  async function saveKey(e: React.FormEvent) {
+    e.preventDefault();
+    if (!keyFor || busy || !keyInput.trim()) return;
+    setBusy(true);
+    setKeyError("");
+    const res = await fetch(`/api/ai/credentials/${encodeURIComponent(keyFor.id)}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ apiKey: keyInput.trim() }) });
+    const d = await res.json().catch(() => ({}));
+    setBusy(false);
+    if (!res.ok) return setKeyError(d.error || "保存失败");
+    setKeyFor(null);
+    setKeyInput("");
+    toast.success("已保存 Key，正在测试连接…");
     router.refresh();
+    void runTest(d.credential as Cred);
   }
 
   const meta = data.providers.find((p) => p.key === form.provider);
 
+  // 11-29 每个模型配置一张卡片：厂家、名称、Key，可使用的模型逐个列出测试结果（首字、速度、思考、测试时间），操作按钮在卡片底部
   const list = (items: Cred[], owner: "user" | "enterprise") => (
-    <ul className="nv-models-list" aria-label={owner === "user" ? "我的模型" : "企业模型"}>
-      {items.length === 0 ? <li className="nv-models-item nv-ai-note">还没有配置。</li> : null}
-      {items.map((c) => (
-        <li key={c.id} className="nv-models-item">
-          <div className="nv-models-item-main">
-            <b>{c.name}</b> <span className="nv-tag is-neutral">{c.providerLabel}</span> {c.enabled ? null : <span className="nv-tag is-warning">已停用</span>}
-            <p>
-              Key {c.keyMasked}
-              {c.baseUrl ? ` · ${c.baseUrl}` : ""}
-            </p>
+    <ul className="nv-mcards" aria-label={owner === "user" ? "我的模型" : "企业模型"}>
+      {items.length === 0 ? <li className="nv-mcard is-empty">还没有配置模型。</li> : null}
+      {items.map((c) => {
+        const tested = c.models.filter((m) => c.testResults?.[m]);
+        const bad = tested.filter((m) => !c.testResults![m].ok).length;
+        return (
+          <li key={c.id} className={`nv-mcard${c.enabled ? "" : " is-off"}`}>
+            <div className="nv-mcard-head">
+              <span className="nv-mcard-logo" aria-hidden="true">
+                {(c.providerLabel || c.name).slice(0, 1)}
+              </span>
+              <div className="nv-mcard-title">
+                <div className="nv-mcard-name">
+                  <b>{c.name}</b>
+                  {c.needsKey ? <span className="nv-tag is-danger">待填 Key</span> : null}
+                  {c.enabled ? null : <span className="nv-tag is-warning">已停用</span>}
+                </div>
+                <dl className="nv-mcard-meta">
+                  <div>
+                    <dt>厂家</dt>
+                    <dd>{c.providerLabel}</dd>
+                  </div>
+                  <div>
+                    <dt>Key</dt>
+                    <dd>{c.needsKey ? "未填写，填写前成员选不到这个模型" : c.keyMasked}</dd>
+                  </div>
+                  {c.baseUrl ? (
+                    <div>
+                      <dt>接口</dt>
+                      <dd title={c.baseUrl}>{c.baseUrl}</dd>
+                    </div>
+                  ) : null}
+                </dl>
+              </div>
+            </div>
             {connect[c.id] ? (
               <p className={connect[c.id].ok ? "nv-models-conn is-ok" : "nv-models-conn is-bad"}>
                 {connect[c.id].ok ? `✓ 能连上，Key 有效：${sec(connect[c.id].ms)}，这个 Key 有 ${connect[c.id].models} 个模型` : `✕ 连不上：${connect[c.id].error}`}
               </p>
             ) : null}
-            <ul className="nv-models-tests">
-              {c.models.slice(0, 12).map((m) => {
-                const t = c.testResults?.[m];
-                return (
-                  <li key={m} className={t ? (t.ok ? "is-ok" : "is-bad") : ""}>
-                    <span className="nv-tag is-info">{m}</span>
-                    <span>{testing === c.id ? "测试中…" : t ? testLine(t) : "还没测试"}</span>
-                    {t && testing !== c.id ? <small suppressHydrationWarning>{new Date(t.at).toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })}</small> : null}
-                  </li>
-                );
-              })}
-              {c.models.length > 12 ? <li><span className="nv-tag is-neutral">等 {c.models.length} 个</span></li> : null}
-            </ul>
-          </div>
-          <div className="nv-loginmgr-actions">
-            <button type="button" className="btn-secondary nv-head-btn" disabled={testing === c.id} onClick={() => void runTest(c)}>
-              {testing === c.id ? "测试中…" : "测试连接"}
-            </button>
-            <button type="button" className="btn-secondary nv-head-btn" onClick={() => void openPick(c)}>
-              选择模型
-            </button>
-            <button type="button" className="btn-secondary nv-head-btn" onClick={() => void patch(c, { enabled: !c.enabled }, c.enabled ? "已停用" : "已启用")}>
-              {c.enabled ? "停用" : "启用"}
-            </button>
-            <button type="button" className="btn-secondary nv-head-btn" onClick={() => void remove(c)}>
-              删除
-            </button>
-          </div>
-        </li>
-      ))}
+            <div className="nv-mcard-models">
+              <div className="nv-mcard-sub">
+                <span>可使用的模型 · {c.models.length}</span>
+                <span>{c.needsKey ? "" : testing === c.id ? "测试中…" : !tested.length ? "还没测试" : bad ? `${bad} 个不可用` : "全部可用"}</span>
+              </div>
+              <div className="nv-mtest" role="table" aria-label={`${c.name} 的模型测试结果`}>
+                <div className="nv-mtest-row is-head" role="row">
+                  <span role="columnheader">模型</span>
+                  <span role="columnheader">连接</span>
+                  <span role="columnheader">首字</span>
+                  <span role="columnheader">速度</span>
+                  <span role="columnheader">思考</span>
+                  <span role="columnheader">测试时间</span>
+                </div>
+                {c.models.map((m) => {
+                  const t = c.testResults?.[m];
+                  const state = c.needsKey ? "填写 Key 后可用" : testing === c.id ? "测试中…" : !t ? "还没测试" : t.ok ? "正常" : "不可用";
+                  return (
+                    <div key={m} className={`nv-mtest-row${t && testing !== c.id ? (t.ok ? " is-ok" : " is-bad") : ""}`} role="row">
+                      <span role="cell" className="nv-mtest-name" title={m}>
+                        {m}
+                      </span>
+                      <span role="cell" className="nv-mtest-state">
+                        <i aria-hidden="true" />
+                        {state}
+                      </span>
+                      {t && !t.ok && testing !== c.id ? (
+                        <span role="cell" className="nv-mtest-err" title={t.error || ""}>
+                          {t.error || "不可用"}
+                        </span>
+                      ) : (
+                        <>
+                          <span role="cell">{t?.ok ? sec(t.ttftMs) : "—"}</span>
+                          <span role="cell">{t?.ok && t.tokensPerSec ? `${t.tokensPerSec} token/秒` : "—"}</span>
+                          <span role="cell">{t?.ok ? (t.thinking ? "会先思考" : "直接回答") : "—"}</span>
+                        </>
+                      )}
+                      <span role="cell" className="nv-mtest-at" suppressHydrationWarning>
+                        {t ? new Date(t.at).toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "—"}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+            <div className="nv-mcard-foot">
+              <div className="nv-mcard-ops">
+                {c.needsKey ? (
+                  <button type="button" className="btn-primary nv-head-btn" onClick={() => { setKeyError(""); setKeyInput(""); setKeyFor(c); }}>
+                    填写 Key
+                  </button>
+                ) : (
+                  <>
+                    <button type="button" className="btn-secondary nv-head-btn" disabled={testing === c.id} onClick={() => void runTest(c)}>
+                      {testing === c.id ? "测试中…" : "测试连接"}
+                    </button>
+                    <button type="button" className="btn-secondary nv-head-btn" onClick={() => void openPick(c)}>
+                      选择模型
+                    </button>
+                    <button type="button" className="btn-secondary nv-head-btn" onClick={() => { setKeyError(""); setKeyInput(""); setKeyFor(c); }}>
+                      更换 Key
+                    </button>
+                  </>
+                )}
+              </div>
+              <div className="nv-mcard-ops">
+                <button type="button" className="btn-secondary nv-head-btn" onClick={() => void patch(c, { enabled: !c.enabled }, c.enabled ? "已停用" : "已启用")}>
+                  {c.enabled ? "停用" : "启用"}
+                </button>
+                <button type="button" className="btn-secondary nv-head-btn is-danger" onClick={() => void remove(c)}>
+                  删除
+                </button>
+              </div>
+            </div>
+          </li>
+        );
+      })}
     </ul>
   );
 
   return (
     <div className="nv-set">
-      <header className="nv-set-title">
-        <h1>模型管理</h1>
-        <p>配置 AI 助手、AI 对话和个人能力可用的模型。填 API Key 后会自动拉取这个 Key 能用的模型；Key 加密保存，保存后不再显示。</p>
-      </header>
+      {scope === "personal" ? (
+        <section className="nv-set-section" aria-label="我的模型">
+          {list(data.personal, "user")}
+          <button type="button" className="btn-primary nv-head-btn mt-4" onClick={() => { setError(""); setAdding("user"); }}>
+            添加模型
+          </button>
+        </section>
+      ) : null}
 
-      <section className="nv-set-section" aria-labelledby={`${id}-mine`}>
-        <header>
-          <h2 id={`${id}-mine`}>我的模型</h2>
-          <p>只有你自己能用，不限额度（费用记在你的 Key 上）。</p>
-        </header>
-        {list(data.personal, "user")}
-        <button type="button" className="btn-primary nv-head-btn mt-3" onClick={() => { setError(""); setAdding("user"); }}>
-          添加模型
-        </button>
-      </section>
-
-      {data.enterprise ? (
+      {scope === "enterprise" && !data.enterprise ? <p className="empty-inline">你不是企业超管，没有可管理的企业模型。</p> : null}
+      {scope === "enterprise" && data.enterprise ? (
         <section className="nv-set-section" aria-labelledby={`${id}-ent`}>
-          <header>
-            <h2 id={`${id}-ent`}>企业模型 · {data.enterprise.name}</h2>
-            <p>企业成员共用，在 AI 助手里排在最前面；按成员设置 token 定额，用完后该成员不能再选企业模型。</p>
-          </header>
+          <h2 id={`${id}-ent`} className="sr-only">
+            企业模型 · {data.enterprise.name}
+          </h2>
           {data.enterprise.list.length > 1 ? (
-            <label className="nv-loginmgr-scope">
-              <span>企业</span>
-              <select className="input" value={data.enterprise.id} onChange={(e) => router.push(`/settings/models?enterprise=${encodeURIComponent(e.target.value)}`)}>
-                {data.enterprise.list.map((e) => (
-                  <option key={e.id} value={e.id}>
-                    {e.name}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <div className="nv-loginmgr-scope">
+              <label className="flex items-center gap-3">
+                <span className="whitespace-nowrap">企业</span>
+                <select className="input" value={data.enterprise.id} onChange={(e) => router.push(`/system/models?enterprise=${encodeURIComponent(e.target.value)}`)}>
+                  {data.enterprise.list.map((e) => (
+                    <option key={e.id} value={e.id}>
+                      {e.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <button type="button" className="btn-secondary nv-head-btn" disabled={busy} onClick={() => setCopyTo([])}>
+                复制到其他企业
+              </button>
+            </div>
+          ) : null}
+          {data.enterprise.credentials.some((c) => c.needsKey) ? (
+            <div role="status" className="banner-warning mb-3">
+              {data.enterprise.credentials.filter((c) => c.needsKey).length} 个模型待填 Key：从其他企业复制过来，没有带 API Key，填写本企业的 Key 前成员选不到。
+            </div>
           ) : null}
           {list(data.enterprise.credentials, "enterprise")}
-          <button type="button" className="btn-primary nv-head-btn mt-3" onClick={() => { setError(""); setAdding("enterprise"); }}>
+          <button type="button" className="btn-primary nv-head-btn mt-4" onClick={() => { setError(""); setAdding("enterprise"); }}>
             添加企业模型
           </button>
 
-          <h3 className="mt-6 text-sm font-medium">成员 token 定额</h3>
-          <div className="nv-models-list mt-2" role="table" aria-label="成员 token 定额">
-            <div className="nv-quota-row is-head" role="row">
-              <span role="columnheader">成员</span>
-              <span role="columnheader">周期</span>
-              <span role="columnheader">定额（tokens）</span>
-              <span role="columnheader">本期已用</span>
-              <span role="columnheader" className="sr-only">操作</span>
-            </div>
-            <div className="nv-quota-row" role="row">
-              <span role="cell">
-                <b>企业默认</b>（没单独设置的成员）
-              </span>
-              <span role="cell">{data.enterprise.defaultQuota ? data.periods[data.enterprise.defaultQuota.period] : "—"}</span>
-              <span role="cell">{data.enterprise.defaultQuota ? data.enterprise.defaultQuota.limit.toLocaleString() : "不限"}</span>
-              <span role="cell">—</span>
-              <span role="cell">
-                <button type="button" className="text-link" onClick={() => setQuota({ userId: "", name: "企业默认", period: data.enterprise!.defaultQuota?.period || "month", limit: data.enterprise!.defaultQuota ? String(data.enterprise!.defaultQuota.limit) : "" })}>
-                  设置
-                </button>
-              </span>
-            </div>
-            {data.enterprise.members.map((m) => (
-              <div key={m.id} className="nv-quota-row" role="row">
-                <span role="cell" title={m.email}>
-                  {m.name}
-                  {m.custom ? <span className="nv-tag is-info ml-1">单独设置</span> : null}
-                </span>
-                <span role="cell">{m.period ? data.periods[m.period] : "—"}</span>
-                <span role="cell">{m.limit === null ? "不限" : m.limit.toLocaleString()}</span>
-                <span role="cell" className={m.limit !== null && m.used >= m.limit ? "text-nv-danger-fg" : undefined}>
-                  {m.used.toLocaleString()}
-                  {m.limit !== null && m.used >= m.limit ? "（已用完）" : ""}
-                </span>
-                <span role="cell">
-                  <button type="button" className="text-link" onClick={() => setQuota({ userId: m.id, name: m.name, period: m.period || "month", limit: m.custom && m.limit !== null ? String(m.limit) : "" })}>
-                    设置
-                  </button>
-                </span>
-              </div>
-            ))}
-          </div>
         </section>
       ) : null}
-      {data.enterprise ? <AgentBudgetCard key={data.enterprise.id} enterpriseId={data.enterprise.id} /> : null}
-      <AiImageEntry />
+
+      {data.enterprise && data.enterprise.list.length > 1 ? (
+        <Modal open={copyTo !== null} onClose={() => setCopyTo(null)} title={`复制到其他企业 · ${data.enterprise.name}`} panelClassName="nv-prod-modal nv-sm-modal">
+          <div className="nv-pform">
+            <div className="nv-pform-body">
+              <p className="nv-pform-intro">把这个企业的企业模型名单、成员默认 token 定额和小围动手预算复制过去，覆盖目标企业的同类配置。API Key 不复制，各企业用自己的 Key。</p>
+              <div className="nv-models-pick" role="group" aria-label="目标企业">
+                {data.enterprise.list
+                  .filter((e) => e.id !== data.enterprise!.id)
+                  .map((e) => (
+                    <label key={e.id} title={e.name}>
+                      <input type="checkbox" checked={Boolean(copyTo?.includes(e.id))} onChange={(ev) => setCopyTo((cur) => (ev.target.checked ? [...(cur || []), e.id] : (cur || []).filter((x) => x !== e.id)))} />
+                      <span>{e.name}</span>
+                    </label>
+                  ))}
+              </div>
+            </div>
+            <div className="nv-pform-foot">
+              <span className="nv-pform-note">已选 {copyTo?.length || 0} 个</span>
+              <ModalCancelButton className="btn-secondary nv-head-btn" />
+              <button type="button" className="btn-primary nv-head-btn" disabled={!copyTo?.length} onClick={() => void copyConfig(copyTo || [])}>
+                下一步
+              </button>
+            </div>
+          </div>
+        </Modal>
+      ) : null}
 
       <Modal open={Boolean(adding)} onClose={() => setAdding(null)} title={adding === "enterprise" ? "添加企业模型" : "添加模型"} busy={busy} dirty={Boolean(form.apiKey || form.name)} panelClassName="nv-prod-modal nv-sm-modal">
         <form onSubmit={add} className="nv-pform" noValidate>
@@ -313,6 +408,35 @@ export function ModelManagement({ initial }: { initial: Data }) {
         </form>
       </Modal>
 
+      <Modal open={Boolean(keyFor)} onClose={() => setKeyFor(null)} title={keyFor ? `${keyFor.needsKey ? "填写" : "更换"} API Key · ${keyFor.name}` : ""} busy={busy} dirty={Boolean(keyInput)} panelClassName="nv-prod-modal nv-sm-modal">
+        {keyFor ? (
+          <form onSubmit={saveKey} className="nv-pform" noValidate>
+            <div className="nv-pform-body">
+              {keyError ? (
+                <div role="alert" className="banner-error" tabIndex={-1}>
+                  {keyError}
+                </div>
+              ) : null}
+              <p className="nv-pform-intro">
+                {keyFor.providerLabel}
+                {keyFor.baseUrl ? ` · ${keyFor.baseUrl}` : ""}。保存后保留这个 Key 能用的已选模型，并测试连接{keyFor.needsKey ? "" : "；旧 Key 立即停用"}。
+              </p>
+              <label className="nv-pfield" htmlFor={`${id}-newkey`}>
+                <span className="nv-pfield-label">API Key</span>
+                <input id={`${id}-newkey`} className="input" type="password" autoComplete="new-password" value={keyInput} onChange={(e) => setKeyInput(e.target.value)} />
+              </label>
+            </div>
+            <div className="nv-pform-foot">
+              <span className="nv-pform-note">保存时会用 Key 拉取模型列表</span>
+              <ModalCancelButton className="btn-secondary nv-head-btn" />
+              <button type="submit" className="btn-primary nv-head-btn" disabled={busy || !keyInput.trim()} aria-busy={busy || undefined}>
+                {busy ? "拉取中…" : "保存"}
+              </button>
+            </div>
+          </form>
+        ) : null}
+      </Modal>
+
       <Modal open={Boolean(picking)} onClose={() => setPicking(null)} title={picking ? `选择模型 · ${picking.name}` : ""} panelClassName="nv-prod-modal">
         {picking ? (
           <div className="nv-pform">
@@ -349,36 +473,6 @@ export function ModelManagement({ initial }: { initial: Data }) {
         ) : null}
       </Modal>
 
-      <Modal open={Boolean(quota)} onClose={() => setQuota(null)} title={quota ? `token 定额 · ${quota.name}` : ""} busy={busy} panelClassName="nv-prod-modal nv-sm-modal">
-        {quota ? (
-          <form onSubmit={saveQuota} className="nv-pform" noValidate>
-            <div className="nv-pform-body">
-              <p className="nv-pform-intro">{quota.userId ? "留空表示跟随企业默认。" : "没有单独设置的成员都按这个默认值；留空表示不限。"}只统计企业模型的用量。</p>
-              <label className="nv-pfield" htmlFor={`${id}-period`}>
-                <span className="nv-pfield-label">周期</span>
-                <select id={`${id}-period`} className="input" value={quota.period} onChange={(e) => setQuota({ ...quota, period: e.target.value })}>
-                  {Object.entries(data.periods).map(([k, v]) => (
-                    <option key={k} value={k}>
-                      {v}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="nv-pfield" htmlFor={`${id}-limit`}>
-                <span className="nv-pfield-label">定额（tokens）</span>
-                <input id={`${id}-limit`} className="input" inputMode="numeric" value={quota.limit} placeholder={quota.userId ? "跟随企业默认" : "不限"} onChange={(e) => setQuota({ ...quota, limit: e.target.value.replace(/\D/g, "") })} />
-              </label>
-            </div>
-            <div className="nv-pform-foot">
-              <span className="nv-pform-note" />
-              <ModalCancelButton className="btn-secondary nv-head-btn" />
-              <button type="submit" className="btn-primary nv-head-btn" disabled={busy}>
-                保存
-              </button>
-            </div>
-          </form>
-        ) : null}
-      </Modal>
     </div>
   );
 }

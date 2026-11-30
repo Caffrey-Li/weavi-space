@@ -84,7 +84,7 @@ export async function v1Read(principal: ApiTokenPrincipal, path: string[], url: 
   const authorized = await authorizeApiToken(auth.principal, scope);
   if (!authorized) return error(403, "令牌权限不足");
   if (!isList) {
-    const item = await detail(resource, id, authorized.access);
+    const item = await detail(resource, id, authorized.access, authorized.user);
     if (!item) return missing();
     if (resource === "bugs") {
       const result = await bugId.GET(authorized.user, { id });
