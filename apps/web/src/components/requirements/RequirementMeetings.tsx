@@ -15,7 +15,7 @@ import { MEETING_SOURCE_LABEL, MEETING_STATUS_LABEL, fmtDuration, type MeetingAn
 
 const AUDIO_ACCEPT = "audio/*,.m4a,.mp3,.wav,.aac,.ogg,.webm,.flac,.amr";
 const DOC_ACCEPT = ".docx,.txt,.md,.csv";
-const MINUTES_OK = /^https:\/\/[^/]+\/minutes\/[A-Za-z0-9]{8,}/;
+const MINUTES_OK = /^https:\/\/[^/]+\/(minutes|docx|wiki)\/[A-Za-z0-9]{8,}/;
 const isAudio = (f: File) => f.type.startsWith("audio/") || /\.(mp3|m4a|wav|aac|ogg|webm|flac|amr|mp4|mpeg|mpga)$/i.test(f.name);
 
 type DraftItem = { key: string; source: "audio" | "doc" | "minutes"; file?: File; url?: string; title: string; state: "parsing" | "done" | "error"; text?: string; msg?: string };
@@ -83,16 +83,16 @@ function MinutesModal({ onClose, onAdd }: { onClose: () => void; onAdd: (url: st
         <div className="nv-pform-body">
           <label className="nv-pfield" htmlFor={`${uid}-u`}>
             <span className="nv-pfield-label">
-              妙记链接<em>*</em>
+              妙记或飞书文档链接<em>*</em>
             </span>
-            <input id={`${uid}-u`} className="input" autoFocus value={url} placeholder="https://xxx.feishu.cn/minutes/obcn…" onChange={(e) => setUrl(e.target.value)} />
-            {url.trim() && !ok ? <span className="rqm-err">请粘贴飞书妙记链接（…/minutes/…）</span> : null}
+            <input id={`${uid}-u`} className="input" autoFocus value={url} placeholder="妙记 …/minutes/…，或智能纪要等飞书文档 …/docx/…、…/wiki/…" onChange={(e) => setUrl(e.target.value)} />
+            {url.trim() && !ok ? <span className="rqm-err">请粘贴飞书妙记链接（…/minutes/…）或飞书文档链接（…/docx/…、…/wiki/…）</span> : null}
           </label>
           <label className="nv-pfield" htmlFor={`${uid}-t`}>
             <span className="nv-pfield-label">标题</span>
-            <input id={`${uid}-t`} className="input" value={title} maxLength={200} placeholder="留空用妙记标题" onChange={(e) => setTitle(e.target.value)} />
+            <input id={`${uid}-t`} className="input" value={title} maxLength={200} placeholder="留空用妙记 / 文档标题" onChange={(e) => setTitle(e.target.value)} />
           </label>
-          <p className="nv-pfield-empty">会自动读取妙记的文字记录（带发言人和时间）再让 AI 整理。飞书应用要开通「查看妙记文件」「导出妙记转写的文字内容」，并对这篇妙记有阅读权限。</p>
+          <p className="nv-pfield-empty">妙记会读取文字记录（带发言人和时间），飞书文档（如会议的智能纪要）读取正文，再让 AI 整理。飞书应用要对妙记 / 文档有阅读权限。</p>
         </div>
         <div className="nv-pform-foot">
           <span className="nv-pform-note" />
@@ -412,14 +412,14 @@ function MeetingItem({ m, open, onToggle, onChanged, onPaste }: { m: Note; open:
             <span className="rqm-tools-r">
               {m.url ? (
                 <a href={m.url} target="_blank" rel="noreferrer" className="text-link">
-                  打开妙记 <ExternalLink size={11} aria-hidden="true" />
+                  {/\/minutes\//.test(m.url) ? "打开妙记" : "打开飞书文档"} <ExternalLink size={11} aria-hidden="true" />
                 </a>
               ) : null}
               {m.canEdit && !running ? (
                 <>
                   {m.source === "minutes" ? (
                     <button type="button" className="text-link" onClick={() => void rerun("sync")}>
-                      <RefreshCw size={11} aria-hidden="true" /> 同步文字
+                      <RefreshCw size={11} aria-hidden="true" /> 重新同步
                     </button>
                   ) : null}
                   {m.attachment ? (

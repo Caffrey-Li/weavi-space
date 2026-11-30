@@ -3,7 +3,7 @@
 import { Suspense, useEffect, useId, useLayoutEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ArrowLeft, Briefcase, Repeat, GitBranch, Bug, Building2, CalendarCheck, FlaskConical, ChartColumn, ChevronDown, ChevronRight, Columns3, Cpu, Folder, Gauge, House, Inbox, Info, KeyRound, List, MessageSquare, MonitorPlay, MoreHorizontal, Network, PanelLeft, Plug, Plus, RefreshCw, Rocket, Shield, ShieldCheck, SlidersHorizontal, Sparkles, Sun, Trash2, UserRound, Users, X, type LucideIcon } from "lucide-react";
+import { ArrowLeft, BookOpen, Briefcase, Repeat, GitBranch, Bug, Building2, CalendarCheck, FlaskConical, ChartColumn, ChevronDown, ChevronRight, Columns3, Cpu, Folder, Gauge, House, Inbox, Info, KeyRound, List, MessageSquare, MonitorPlay, MoreHorizontal, Network, PanelLeft, Plug, Plus, RefreshCw, Rocket, Shield, ShieldCheck, SlidersHorizontal, Sparkles, Sun, Trash2, UserRound, Users, X, type LucideIcon } from "lucide-react";
 import { useFlowMode } from "@/components/requirements/ReqStagesContext";
 import { PROJECT_TABS, SECTION_LABEL, projectTabFor, type NavSection } from "@/lib/nav-scope";
 import { inertProps } from "@/components/ui/inert";
@@ -469,6 +469,7 @@ export function Sidebar({
           {links([
             { label: "我的模型", href: "/settings/models", Icon: Cpu },
             { label: "个人能力", href: "/settings/skills", Icon: Sparkles },
+            { label: "小围记忆", href: "/settings/memory", Icon: BookOpen },
             { label: "本机 Agent", href: "/settings/agents", Icon: Plug },
           ])}
         </NavGroup>

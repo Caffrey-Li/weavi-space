@@ -8,6 +8,7 @@ import { chatLong } from "./providers";
 import { credentialForUse } from "./credentials";
 import { recordUsage } from "./quota";
 import { tasksOfConversation } from "../agent/service";
+import { loadAgentMemoryPrompt } from "../agent/memory";
 import { POST as createRequirement } from "../requirements/root";
 import { POST as createBug } from "../bugs/index";
 import { PATCH as patchRequirementStatus } from "../requirements/id-status";
@@ -159,10 +160,15 @@ export async function sendMessage(session: SessionUser, body: Record<string, unk
   const history = await prisma.aiMessage.findMany({ where: { conversationId: conv.id }, orderBy: { createdAt: "desc" }, take: 20 });
   await prisma.aiMessage.create({ data: { conversationId: conv.id, role: "user", content: message } });
   const msgs = [...history.reverse().map((m) => ({ role: m.role as "user" | "assistant", content: m.content })), { role: "user" as const, content: message }];
+  const [ctxText, memText] = await Promise.all([
+    buildContext(session, scope, projectId, body.localFiles, message),
+    loadAgentMemoryPrompt(session, projectId).catch(() => ""),
+  ]);
+  const fullContext = [memText, ctxText].filter(Boolean).join("\n\n");
   let out;
   try {
     // 让 AI 写 PRD、文档时回复会很长：上限给大，截断时自动续写
-    out = await chatLong(use.cred, model, systemPrompt(await buildContext(session, scope, projectId, body.localFiles, message)), msgs, { fallbackTokens: 2000 });
+    out = await chatLong(use.cred, model, systemPrompt(fullContext), msgs, { fallbackTokens: 2000 });
   } catch (e) {
     return result({ error: `模型调用失败：${(e as Error).message}`, conversationId: conv.id }, { status: 502 });
   }

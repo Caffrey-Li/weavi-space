@@ -1621,6 +1621,10 @@ model AgentTask {
   transcript     Json      @default("[]")
   /// 等确认的工具调用 { id, name, args, level }
   pending        Json?
+  /// 显式任务计划槽位：{ items: { title, status }[] }，上下文压缩时作为主线锚点
+  plan           Json?
+  /// 触发自动上下文压缩的次数
+  compactions    Int       @default(0)
   steps          Int       @default(0)
   hops           Int       @default(0)
   /// 自动化规则触发的任务（二期）；规则删除后保留任务
@@ -1713,6 +1717,34 @@ model AgentRule {
   @@index([userId, createdAt])
   @@index([enabled, triggerType])
   @@map("agent_rules")
+}
+
+/// 小围分层上下文与长期记忆：支持个人 / 项目 / 企业三层，区分工作说明（context，自动全文注入）与记忆条目（索引注入 + 按需读取）
+model AgentMemory {
+  id           String   @id @default(cuid())
+  /// user | project | enterprise
+  scope        String
+  /// scope = user 时归属用户
+  userId       String?
+  /// scope = project 时归属项目
+  projectId    String?
+  /// scope = enterprise 时归属企业
+  enterpriseId String?
+  /// context（工作说明）| preference（偏好）| feedback（纠偏）| decision（决策/约定）| pointer（资料指针）
+  kind         String   @default("preference")
+  title        String
+  content      String
+  enabled      Boolean  @default(true)
+  /// 若由某次 Agent 任务或纠偏沉淀，记录来源任务 id
+  sourceTaskId String?
+  createdById  String
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([scope, userId, enabled])
+  @@index([scope, projectId, enabled])
+  @@index([scope, enterpriseId, enabled])
+  @@map("agent_memories")
 }
 
 /// 本机 Agent 接入（T28）：用户电脑上的 Agent（Claude Code、Cursor、Antigravity…）通过 MCP 使用系统；每个一张专用令牌

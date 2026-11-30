@@ -5,7 +5,9 @@ import { builtinSkillFile, builtinSkillIndex, listSkills, refreshSkillPacks, run
 import { availableModels } from "@pm-collab/core/ai/credentials";
 import { startSkillDoc } from "@pm-collab/core/skills/doc-gen";
 import { currentAgentContext } from "@pm-collab/core/agent/context";
+import { normalizePlan } from "@pm-collab/core/agent/context-manager";
 import { agentDocStep, finishDocStep } from "@pm-collab/core/agent/loop";
+import { getMemoryForTool, saveMemoryForTool, searchMemoriesForTool } from "@pm-collab/core/agent/memory";
 import { prisma } from "@/lib/prisma";
 import { finishLocalRun, getLocalRun, listLocalRuns, reportLocalResult } from "@pm-collab/core/delivery/service";
 import { v1Read, v1Write } from "@/lib/open-api-v1";
@@ -56,6 +58,20 @@ export async function callTool(user: SessionUser, name: string, args: Record<str
     if (name === "list_skills") {
       const [skills, models] = await Promise.all([listSkills(user), availableModels(user)]);
       return { ok: true, data: { skills: skills.body, models: models.options.filter((o) => !o.disabled).map(({ credentialId, model, source }) => ({ credentialId, model, source })) } };
+    }
+    if (name === "search_memory") return await searchMemoriesForTool(user, args);
+    if (name === "get_memory") return await getMemoryForTool(user, String(args.id || ""));
+    if (name === "save_memory") {
+      const ctx = currentAgentContext();
+      return await saveMemoryForTool(user, args, ctx?.taskId);
+    }
+    if (name === "update_plan") {
+      const ctx = currentAgentContext();
+      if (!ctx) return { ok: false, data: { error: "update_plan 只能在小围动手模式任务里使用" } };
+      const plan = normalizePlan(args);
+      if (!plan) return { ok: false, data: { error: "请提供至少一条有效的步骤（items: [{ title, status }]）" } };
+      await prisma.agentTask.update({ where: { id: ctx.taskId }, data: { plan: plan as unknown as object } });
+      return { ok: true, data: { plan, total: plan.items.length, done: plan.items.filter((i) => i.status === "done").length } };
     }
     // 11-26：AI 对话（动手模式）里生成文档时，先建文档、正文实时写进文档（和需求交付生成 PRD 一致），对话里只给链接和待确认问题；
     // 没给空间就用对话关联的项目。MCP 外部调用没有这个上下文，仍同步返回全文。

@@ -95,14 +95,20 @@ export function OrgSyncPanel() {
     void load(info.scope);
   }
 
+  const canTest = Boolean(app.appId.trim() && (app.appSecret.trim() || info.app.secretMasked));
+
   async function test() {
     if (!info) return;
     setSaving("test");
-    const r = await fetch("/api/system/org-sync", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ scope: info.scope, action: "test" }) });
+    const r = await fetch("/api/system/org-sync", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ scope: info.scope, action: "test", appId: app.appId.trim(), appSecret: app.appSecret }),
+    });
     const d = await r.json().catch(() => ({}));
     setSaving("");
     if (!r.ok) return toast.error(d.error || "连接失败");
-    toast.success(d.message || "连接正常");
+    toast.success(dirty ? `${d.message || "连接正常"}（请点击下方「保存配置」生效）` : d.message || "连接正常");
   }
 
   const p = preview?.plan;
@@ -136,7 +142,7 @@ export function OrgSyncPanel() {
             <p className="nv-itr-title" id={`${id}-app`}>
               飞书应用
             </p>
-            <p className="nv-itr-sub">飞书开放平台的企业自建应用，需开通通讯录只读权限（部门、成员、邮箱、手机号），通讯录权限范围选全部成员。</p>
+            <p className="nv-itr-sub">飞书开放平台的企业自建应用，需开通通讯录只读权限（部门、成员、邮箱、手机号）；支持全部员工或指定部门/成员的通讯录权限范围。</p>
           </div>
           <span className={`nv-tag is-dot ${info.configured ? "is-success" : "is-neutral"}`}>{info.configured ? "已配置" : "未配置"}</span>
         </div>
@@ -159,7 +165,7 @@ export function OrgSyncPanel() {
             里的飞书应用是同一份，在这里改不会打开或关闭飞书登录（飞书登录现在{info.app.loginEnabled ? "已开启" : "未开启"}）。
           </small>
           <div className="nv-bot-ops">
-            <button type="button" className="btn-secondary nv-head-btn" disabled={Boolean(saving) || !info.configured || dirty} onClick={() => void test()} title={dirty ? "先保存" : undefined}>
+            <button type="button" className="btn-secondary nv-head-btn" disabled={Boolean(saving) || !canTest} onClick={() => void test()} title={canTest ? undefined : "请先填写 App ID 和 App Secret"}>
               {saving === "test" ? "正在连接…" : "测试连接"}
             </button>
           </div>

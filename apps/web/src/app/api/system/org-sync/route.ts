@@ -17,7 +17,7 @@ export async function POST(req: Request) {
   const s = await getSession();
   if (!s) return NextResponse.json({ error: "未登录" }, { status: 401 });
   const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
-  const r = body.action === "test" ? await testOrgSync(s, body.scope) : await runOrgSync(s, body);
+  const r = body.action === "test" ? await testOrgSync(s, body) : await runOrgSync(s, body);
   return NextResponse.json(r.body, r.init);
 }
 

@@ -18,11 +18,13 @@ export function parseDocUrl(input: string): DocRef {
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
-type Elem = { text_run?: { content?: string; text_element_style?: { bold?: boolean; italic?: boolean; inline_code?: boolean; strikethrough?: boolean; link?: { url?: string } } }; mention_doc?: { title?: string } };
+type Elem = { text_run?: { content?: string; text_element_style?: { bold?: boolean; italic?: boolean; inline_code?: boolean; strikethrough?: boolean; link?: { url?: string } } }; mention_doc?: { title?: string }; mention_user?: { user_id?: string } };
 function inline(elements: Elem[] | undefined) {
   return (elements || [])
     .map((e) => {
       if (e.mention_doc) return esc(e.mention_doc.title || "");
+      // 11-30 @人（妙记文字记录的发言人就是 @人）：先留占位，readDocx 里统一换成姓名
+      if (e.mention_user?.user_id) return `@@U:${esc(e.mention_user.user_id)}@@`;
       const run = e.text_run;
       if (!run) return "";
       let t = esc(run.content || "");
@@ -167,7 +169,36 @@ export async function readDocx(documentId: string, opts: { image?: (token: strin
       }
     }
   }
-  return { title: meta.document?.title || "无标题文档", html: blocksToHtml(blocks, { image: (t) => urls.get(t) }), warnings };
+  const html = await fillMentionNames(blocksToHtml(blocks, { image: (t) => urls.get(t) }));
+  return { title: meta.document?.title || "无标题文档", html, warnings };
+}
+
+/** @人 占位换成姓名：先查本系统绑定过飞书的账号，再问飞书通讯录（要应用身份的 contact:user.base:readonly 才有姓名） */
+async function fillMentionNames(html: string) {
+  const ids = [...new Set([...html.matchAll(/@@U:([A-Za-z0-9_-]+)@@/g)].map((m) => m[1]))];
+  if (!ids.length) return html;
+  const names = new Map<string, string>();
+  try {
+    const { prisma } = await import("@pm-collab/db/prisma");
+    const rows = await prisma.userIdentity.findMany({ where: { provider: "feishu", externalId: { in: ids } }, select: { externalId: true, user: { select: { name: true } } } });
+    for (const r of rows) if (r.user?.name) names.set(r.externalId, r.user.name);
+  } catch {
+    /* 查不到就问飞书 */
+  }
+  const rest = ids.filter((id) => !names.has(id));
+  for (let i = 0; i < rest.length; i += 50) {
+    try {
+      const q = rest.slice(i, i + 50).map((id) => `user_ids=${encodeURIComponent(id)}`).join("&");
+      const d = await feishuFetch<{ items?: { open_id?: string; name?: string }[] }>(`/contact/v3/users/batch?${q}&user_id_type=open_id`);
+      for (const u of d.items || []) if (u.open_id && u.name) names.set(u.open_id, u.name);
+    } catch {
+      break;
+    }
+  }
+  // 没有通讯录权限时按出现顺序叫「发言人 1、2…」，至少能区分是谁说的
+  let n = 0;
+  for (const id of ids) if (!names.has(id)) names.set(id, `发言人${++n}`);
+  return html.replace(/@@U:([A-Za-z0-9_-]+)@@/g, (_, id: string) => esc(names.get(id) || "发言人"));
 }
 
 /** 展开成要导入的 docx 列表：文档本身；知识库节点 = 节点 + 直属子节点；文件夹 = 里面的 docx */

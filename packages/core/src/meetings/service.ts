@@ -4,7 +4,7 @@ import { result } from "../nova/result";
 import { requirementVisible } from "../access";
 import { can } from "../permissions";
 import { AUDIO_MAX, isAudio, transcribeAudio } from "./asr";
-import { minutesToken, syncMinute } from "./feishu-minutes";
+import { isMeetingLink, syncMeetingLink } from "./feishu-minutes";
 import { normalizeAnalysis, type MeetingAnalysis } from "./shared";
 
 /**
@@ -86,9 +86,9 @@ export async function createMeeting(session: SessionUser, input: NewInput) {
   const base = { createdById: session.id, requirementId: got.req.id, projectId: got.req.projectId, source };
   if (source === "minutes") {
     const url = String(input.url || "").trim();
-    if (!minutesToken(url)) return result({ error: "请粘贴飞书妙记链接（https://….feishu.cn/minutes/…）" }, { status: 400 });
+    if (!isMeetingLink(url)) return result({ error: "请粘贴飞书妙记链接（…/minutes/…）或飞书文档链接（…/docx/…、…/wiki/…）" }, { status: 400 });
     // 新建需求页已经读过文字：直接存，只做 AI 整理
-    const m = await prisma.meetingNote.create({ data: { ...base, title: title || "飞书妙记", url, ...(pre ? { transcript: pre, status: "analyzing", syncedAt: new Date() } : { status: "transcribing" }) } });
+    const m = await prisma.meetingNote.create({ data: { ...base, title: title || (/\/minutes\//.test(url) ? "飞书妙记" : "飞书文档"), url, ...(pre ? { transcript: pre, status: "analyzing", syncedAt: new Date() } : { status: "transcribing" }) } });
     kick(session, m.id, pre ? "analyze" : "sync");
     return result({ id: m.id });
   }
@@ -183,10 +183,9 @@ export async function parseDraft(session: SessionUser, input: { file?: FileIn | 
   let text = "";
   let sourceTitle = "";
   if (input.url) {
-    const token = minutesToken(input.url);
-    if (!token) return result({ error: "请粘贴飞书妙记链接（…/minutes/…）" }, { status: 400 });
+    if (!isMeetingLink(input.url)) return result({ error: "请粘贴飞书妙记链接（…/minutes/…）或飞书文档链接（…/docx/…、…/wiki/…）" }, { status: 400 });
     try {
-      const r = await syncMinute(token);
+      const r = await syncMeetingLink(input.url);
       if (!r.transcript) return result({ error: r.warning || "妙记没有文字记录" }, { status: 422 });
       text = r.transcript;
       sourceTitle = r.info?.title || "";
@@ -243,15 +242,14 @@ async function runStep(session: SessionUser, id: string, mode: "sync" | "transcr
   const m = await prisma.meetingNote.findUnique({ where: { id } });
   if (!m) return;
   if (mode === "sync") {
-    const token = minutesToken(m.url || "");
-    if (!token) return setStatus(id, { status: "failed", error: "妙记链接不对" });
+    if (!isMeetingLink(m.url || "")) return setStatus(id, { status: "failed", error: "链接不对" });
     let r;
     try {
-      r = await syncMinute(token);
+      r = await syncMeetingLink(m.url || "");
     } catch (e) {
       return setStatus(id, { status: "failed", error: `${(e as Error).message}。也可以在妙记里复制文字记录，在这里「粘贴文字」后让 AI 整理` });
     }
-    const title = m.title === "飞书妙记" && r.info?.title ? r.info.title : m.title;
+    const title = (m.title === "飞书妙记" || m.title === "飞书文档") && r.info?.title ? r.info.title : m.title;
     await setStatus(id, { title, durationSec: r.info?.durationSec ?? m.durationSec, syncedAt: new Date(), ...(r.transcript ? { transcript: r.transcript } : {}) });
     if (!r.transcript) return setStatus(id, { status: "failed", error: `${r.warning || "妙记没有文字记录"}。也可以在妙记里复制文字记录，在这里「粘贴文字」后让 AI 整理` });
   }

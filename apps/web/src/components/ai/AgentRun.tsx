@@ -6,6 +6,7 @@ import { Check, ChevronDown, ChevronRight, Square, X } from "lucide-react";
 
 /** 动手模式（T27）的一次任务：步骤列表、等你确认的卡片、用量。Figma「76 T27 · 90 / 91」 */
 export type AgentStepView = { id: string; seq: number; kind: string; tool: string | null; level: string | null; summary: string; status: string; args?: unknown };
+export type AgentPlanView = { items: { title: string; status: "pending" | "in_progress" | "done" | "skipped" }[] };
 export type AgentTaskView = {
   id: string;
   status: "queued" | "running" | "waiting" | "done" | "failed" | "cancelled";
@@ -16,6 +17,8 @@ export type AgentTaskView = {
   result: string | null;
   error: string | null;
   pending: { name: string; args: Record<string, unknown> } | null;
+  plan?: AgentPlanView | null;
+  compactions?: number;
   createdAt: string | null;
   finishedAt: string | null;
   stepRows: AgentStepView[];
@@ -28,7 +31,11 @@ const TOOL_LABEL: Record<string, string> = {
   comment_requirement: "评论需求",
   create_bug: "新建 Bug",
   update_bug_status: "修改 Bug 状态",
+  create_task: "新建任务",
+  update_task: "修改任务",
+  add_requirement_artifact: "挂载需求资料",
   run_skill: "执行个人能力",
+  save_memory: "保存小围记忆",
 };
 const ARG_LABEL: Record<string, string> = {
   title: "标题",
@@ -43,6 +50,9 @@ const ARG_LABEL: Record<string, string> = {
   skillId: "能力",
   input: "输入",
   spaceId: "存到空间",
+  scope: "范围",
+  kind: "类型",
+  content: "记忆内容",
 };
 const HIDDEN = new Set(["revision", "credentialId", "model"]);
 const plain = (v: unknown) => String(typeof v === "string" ? v : JSON.stringify(v)).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
@@ -78,6 +88,7 @@ export function AgentRun({
   const [open, setOpen] = useState(false);
   const [rejecting, setRejecting] = useState(false);
   const [note, setNote] = useState("");
+  const [rememberFeedback, setRememberFeedback] = useState(false);
   const [sending, setSending] = useState(false);
   const rows = task.stepRows.filter((s) => s.kind !== "answer");
   const confirms = rows.filter((s) => s.kind === "confirm" && s.status === "approved").length;
@@ -87,16 +98,54 @@ export function AgentRun({
   async function act(approve: boolean) {
     setSending(true);
     try {
-      await onResolve(approve, approve ? "" : note.trim());
+      const trimmed = note.trim();
+      await onResolve(approve, approve ? "" : trimmed);
+      if (!approve && rememberFeedback && trimmed && task.pending) {
+        const label = TOOL_LABEL[task.pending.name] || task.pending.name;
+        void fetch("/api/ai/memories", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            scope: "user",
+            kind: "feedback",
+            title: `纠偏：${label}`.slice(0, 80),
+            content: trimmed,
+            sourceTaskId: task.id,
+          }),
+        }).catch(() => undefined);
+      }
       setRejecting(false);
       setNote("");
+      setRememberFeedback(false);
     } finally {
       setSending(false);
     }
   }
 
+  const planItems = task.plan?.items || [];
+
   return (
     <div className="nv-agent">
+      {planItems.length > 0 ? (
+        <div className="nv-agent-plan" aria-label="任务计划">
+          <div className="nv-agent-plan-head">
+            <span>任务计划</span>
+            <span>
+              {planItems.filter((i) => i.status === "done").length} / {planItems.length}
+            </span>
+          </div>
+          <ol className="nv-agent-plan-list">
+            {planItems.map((it, idx) => (
+              <li key={`${idx}-${it.title}`} className={`is-${it.status}`}>
+                <span className="nv-agent-plan-dot" aria-hidden="true">
+                  {it.status === "done" ? "✓" : it.status === "in_progress" ? "▶" : it.status === "skipped" ? "—" : "○"}
+                </span>
+                <span>{it.title}</span>
+              </li>
+            ))}
+          </ol>
+        </div>
+      ) : null}
       <div className="nv-agent-steps">
         {!active ? (
           <button type="button" className="nv-agent-sum" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
@@ -153,14 +202,22 @@ export function AgentRun({
           </dl>
           <p className="nv-agent-hint">用你自己的权限执行。建错了可以在对应页面修改或删除。</p>
           {rejecting ? (
-            <div className="nv-agent-reject">
-              <input className="input" value={note} maxLength={500} placeholder="哪里不对？小围会按你的意见改（可不填）" aria-label="不同意的原因" onChange={(e) => setNote(e.target.value)} autoFocus />
-              <button type="button" className="btn-secondary nv-head-btn" disabled={sending} onClick={() => void act(false)}>
-                告诉小围
-              </button>
-              <button type="button" className="btn-ghost nv-head-btn" disabled={sending} onClick={() => setRejecting(false)}>
-                返回
-              </button>
+            <div className="nv-agent-reject-wrap">
+              <div className="nv-agent-reject">
+                <input className="input" value={note} maxLength={500} placeholder="哪里不对？小围会按你的意见改（可不填）" aria-label="不同意的原因" onChange={(e) => setNote(e.target.value)} autoFocus />
+                <button type="button" className="btn-secondary nv-head-btn" disabled={sending} onClick={() => void act(false)}>
+                  告诉小围
+                </button>
+                <button type="button" className="btn-ghost nv-head-btn" disabled={sending} onClick={() => setRejecting(false)}>
+                  返回
+                </button>
+              </div>
+              {note.trim() ? (
+                <label className="nv-agent-remember">
+                  <input type="checkbox" checked={rememberFeedback} onChange={(e) => setRememberFeedback(e.target.checked)} />
+                  <span>同时记为小围纠偏记忆（下次对话自动遵守）</span>
+                </label>
+              ) : null}
             </div>
           ) : (
             <div className="nv-agent-btns">

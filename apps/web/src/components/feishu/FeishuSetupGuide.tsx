@@ -44,6 +44,7 @@ const SCOPES: { id: string; name: string; use: string }[] = [
   { id: "bitable:app", name: "查看、评论、编辑和管理多维表格", use: "云表格（只拉取可用只读）" },
   { id: "minutes:minutes:readonly", name: "查看妙记文件", use: "会议纪要 · 飞书妙记" },
   { id: "minutes:minutes.transcript:export", name: "导出妙记转写的文字内容", use: "会议纪要 · 妙记文字记录" },
+  { id: "contact:user.base:readonly", name: "获取用户基本信息", use: "会议纪要 · 发言人姓名" },
 ];
 
 /** 示意图外框：模拟飞书后台的浏览器窗口，左侧菜单高亮当前要点的那一项 */

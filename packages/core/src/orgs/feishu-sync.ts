@@ -92,45 +92,125 @@ export function planSync(input: { enterpriseId: string; depts: FsDept[]; users: 
 
 // ———————————————————— 飞书接口（应用身份，企业自己的应用） ————————————————————
 
+class FeishuApiError extends Error {
+  code?: number;
+  constructor(message: string, code?: number) {
+    super(message);
+    this.code = code;
+  }
+}
+
 async function tenantToken(appId: string, appSecret: string) {
   const res = await fetch("https://open.feishu.cn/open-apis/auth/v3/tenant_access_token/internal", { method: "POST", headers: { "Content-Type": "application/json; charset=utf-8" }, body: JSON.stringify({ app_id: appId, app_secret: appSecret }), cache: "no-store" });
   const d = (await res.json().catch(() => ({}))) as { code?: number; msg?: string; tenant_access_token?: string };
-  if (d.code !== 0 || !d.tenant_access_token) throw new Error(`获取飞书应用令牌失败：${d.msg || res.status}`);
+  if (d.code !== 0 || !d.tenant_access_token) throw new FeishuApiError(`获取飞书应用令牌失败：${d.msg || res.status}`, d.code);
   return d.tenant_access_token;
 }
 
 async function fsGet<T>(token: string, path: string, query: Record<string, string>) {
   const res = await fetch(`https://open.feishu.cn/open-apis${path}?${new URLSearchParams(query)}`, { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" });
   const d = (await res.json().catch(() => ({}))) as { code?: number; msg?: string; data?: T };
-  if (d.code === 99991672 || d.code === 99991679) throw new Error("飞书应用缺少通讯录权限：请在开发者后台开通「获取通讯录基本信息」「获取部门信息」「获取用户邮箱 / 手机号」等只读权限，并把通讯录权限范围设为全部成员后发布");
-  if (d.code !== 0) throw new Error(`飞书接口返回错误：${d.msg || "未知"}（${d.code ?? res.status}）`);
+  if (d.code === 99991672 || d.code === 99991679) throw new FeishuApiError("飞书应用缺少通讯录权限：请在开发者后台开通「获取通讯录基本信息」「获取部门信息」「获取用户邮箱 / 手机号」等只读权限，并发布应用版本", d.code);
+  if (d.code !== 0) throw new FeishuApiError(`飞书接口返回错误：${d.msg || "未知"}（${d.code ?? res.status}）`, d.code);
   return (d.data ?? {}) as T;
 }
 
-/** 拉全部部门和成员（部门最多 2000 个、成员最多 5000 人） */
-export async function fetchFeishuDirectory(appId: string, appSecret: string): Promise<{ depts: FsDept[]; users: FsUser[] }> {
-  const token = await tenantToken(appId, appSecret);
-  const depts: FsDept[] = [];
+/** 飞书应用通讯录权限范围不是「全部员工」时，/departments/0/children 会报 40004；改用 /contact/v3/scopes 拉取实际授权的部门和成员 */
+async function fetchAuthorizedScopes(token: string): Promise<{ deptIds: string[]; userIds: string[] }> {
+  const deptIds = new Set<string>();
+  const userIds = new Set<string>();
   let pageToken = "";
   for (let i = 0; i < 40; i++) {
-    const d = await fsGet<{ items?: { open_department_id: string; name: string; parent_department_id: string }[]; has_more?: boolean; page_token?: string }>(token, "/contact/v3/departments/0/children", { fetch_child: "true", page_size: "50", department_id_type: "open_department_id", ...(pageToken ? { page_token: pageToken } : {}) });
-    for (const x of d.items || []) depts.push({ id: x.open_department_id, name: x.name, parentId: x.parent_department_id || "0" });
+    const d = await fsGet<{ department_ids?: string[]; user_ids?: string[]; has_more?: boolean; page_token?: string }>(token, "/contact/v3/scopes", { department_id_type: "open_department_id", user_id_type: "open_id", page_size: "50", ...(pageToken ? { page_token: pageToken } : {}) });
+    for (const id of d.department_ids || []) if (id) deptIds.add(id);
+    for (const id of d.user_ids || []) if (id) userIds.add(id);
     if (!d.has_more || !d.page_token) break;
     pageToken = d.page_token;
   }
+  return { deptIds: Array.from(deptIds), userIds: Array.from(userIds) };
+}
+
+type FsRawUser = { open_id: string; name: string; email?: string; enterprise_email?: string; mobile?: string; department_ids?: string[]; status?: { is_resigned?: boolean; is_frozen?: boolean } };
+const toFsUser = (u: FsRawUser, fallbackDept = "0"): FsUser => ({
+  id: u.open_id,
+  name: u.name,
+  email: (u.enterprise_email || u.email || "").trim(),
+  mobile: u.mobile || "",
+  deptIds: u.department_ids?.length ? u.department_ids : [fallbackDept],
+  resigned: Boolean(u.status?.is_resigned || u.status?.is_frozen),
+});
+
+/** 拉全部部门和成员（部门最多 2000 个、成员最多 5000 人）；无根部门权限（40004）时自动按授权范围拉取 */
+export async function fetchFeishuDirectory(appId: string, appSecret: string): Promise<{ depts: FsDept[]; users: FsUser[] }> {
+  const token = await tenantToken(appId, appSecret);
+  const depts: FsDept[] = [];
+  const deptMap = new Map<string, FsDept>();
   const users = new Map<string, FsUser>();
-  for (const dept of ["0", ...depts.map((d) => d.id)]) {
+
+  const pullChildren = async (rootDeptId: string) => {
+    let pageToken = "";
+    for (let i = 0; i < 40; i++) {
+      const d = await fsGet<{ items?: { open_department_id: string; name: string; parent_department_id: string }[]; has_more?: boolean; page_token?: string }>(token, `/contact/v3/departments/${encodeURIComponent(rootDeptId)}/children`, { fetch_child: "true", page_size: "50", department_id_type: "open_department_id", ...(pageToken ? { page_token: pageToken } : {}) });
+      for (const x of d.items || []) {
+        if (!deptMap.has(x.open_department_id)) {
+          const row = { id: x.open_department_id, name: x.name, parentId: x.parent_department_id || "0" };
+          deptMap.set(row.id, row);
+          depts.push(row);
+        }
+      }
+      if (!d.has_more || !d.page_token) break;
+      pageToken = d.page_token;
+    }
+  };
+
+  let scopedMode = false;
+  let directUserIds: string[] = [];
+  try {
+    await pullChildren("0");
+  } catch (e) {
+    if (!(e instanceof FeishuApiError) || e.code !== 40004) throw e;
+    scopedMode = true;
+    const sc = await fetchAuthorizedScopes(token);
+    directUserIds = sc.userIds;
+    for (const did of sc.deptIds) {
+      if (did === "0") continue;
+      if (!deptMap.has(did)) {
+        const info = await fsGet<{ department?: { open_department_id?: string; name?: string; parent_department_id?: string } }>(token, `/contact/v3/departments/${encodeURIComponent(did)}`, { department_id_type: "open_department_id" }).catch(() => ({ department: undefined }));
+        if (info.department?.open_department_id) {
+          const row = { id: info.department.open_department_id, name: info.department.name || "未命名部门", parentId: info.department.parent_department_id || "0" };
+          deptMap.set(row.id, row);
+          depts.push(row);
+        }
+      }
+      await pullChildren(did).catch(() => undefined);
+    }
+    // 授权范围模式：父部门不在可见集合里的顶层授权部门，挂到企业根节点 "0"
+    for (const d of depts) {
+      if (d.parentId !== "0" && !deptMap.has(d.parentId)) d.parentId = "0";
+    }
+  }
+
+  const deptListToScan = scopedMode ? depts.map((d) => d.id) : ["0", ...depts.map((d) => d.id)];
+  for (const dept of deptListToScan) {
     let pt = "";
     for (let i = 0; i < 20; i++) {
-      const d = await fsGet<{ items?: { open_id: string; name: string; email?: string; enterprise_email?: string; mobile?: string; department_ids?: string[]; status?: { is_resigned?: boolean; is_frozen?: boolean } }[]; has_more?: boolean; page_token?: string }>(token, "/contact/v3/users/find_by_department", { department_id: dept, department_id_type: "open_department_id", user_id_type: "open_id", page_size: "50", ...(pt ? { page_token: pt } : {}) });
+      const d = await fsGet<{ items?: FsRawUser[]; has_more?: boolean; page_token?: string }>(token, "/contact/v3/users/find_by_department", { department_id: dept, department_id_type: "open_department_id", user_id_type: "open_id", page_size: "50", ...(pt ? { page_token: pt } : {}) });
       for (const u of d.items || []) {
-        if (!users.has(u.open_id)) users.set(u.open_id, { id: u.open_id, name: u.name, email: (u.enterprise_email || u.email || "").trim(), mobile: u.mobile || "", deptIds: u.department_ids || [dept], resigned: Boolean(u.status?.is_resigned || u.status?.is_frozen) });
+        if (!users.has(u.open_id)) users.set(u.open_id, toFsUser(u, dept));
       }
       if (!d.has_more || !d.page_token) break;
       pt = d.page_token;
     }
     if (users.size > 5000) break;
   }
+
+  // 直接按成员授权的用户（不在上述部门列表里时补拉）
+  for (const uid of directUserIds) {
+    if (users.has(uid) || users.size >= 5000) continue;
+    const d = await fsGet<{ user?: FsRawUser }>(token, `/contact/v3/users/${encodeURIComponent(uid)}`, { user_id_type: "open_id", department_id_type: "open_department_id" }).catch(() => ({ user: undefined }));
+    if (d.user?.open_id) users.set(d.user.open_id, toFsUser(d.user, "0"));
+  }
+
   return { depts, users: Array.from(users.values()) };
 }
 
@@ -217,16 +297,34 @@ export async function saveOrgSyncSettings(session: SessionUser, body: Record<str
   return result({ ok: true, settings });
 }
 
-/** 测试连接：用当前保存的应用取令牌、读一页部门 */
-export async function testOrgSync(session: SessionUser, scopeRaw: unknown) {
-  const s = await scopeOf(session, scopeRaw);
+/** 测试连接：支持直接测试刚输入的 appId / appSecret（无需先保存），留空字段沿用已保存的配置；无根部门权限（40004）时自动改查通讯录授权范围 */
+export async function testOrgSync(session: SessionUser, input: unknown) {
+  const body = (input && typeof input === "object" ? input : { scope: input }) as Record<string, unknown>;
+  const s = await scopeOf(session, body.scope);
   if (!s) return result({ error: "没有这个企业的管理权限" }, { status: 403 });
   const p = await providerConfig(s.current.id, "feishu");
-  if (!p?.config.appId || !p.config.appSecret) return result({ error: "还没有填写飞书应用" }, { status: 400 });
+  const rawAppId = String(body.appId ?? "").trim();
+  const rawAppSecret = String(body.appSecret ?? "").trim();
+  const appId = rawAppId || String(p?.config.appId || "").trim();
+  const appSecret = rawAppSecret || String(p?.config.appSecret || "").trim();
+  if (!appId || !appSecret) return result({ error: "请先填写飞书应用的 App ID 和 App Secret" }, { status: 400 });
+  if (!/^cli_[A-Za-z0-9]{6,40}$/.test(appId)) return result({ error: "App ID 格式不对，应是 cli_ 开头的一串字母数字" }, { status: 400 });
   try {
-    const token = await tenantToken(String(p.config.appId), String(p.config.appSecret));
-    const d = await fsGet<{ items?: unknown[]; has_more?: boolean }>(token, "/contact/v3/departments/0/children", { page_size: "50", department_id_type: "open_department_id" });
-    return result({ ok: true, message: `连接正常，能读到 ${d.items?.length || 0}${d.has_more ? "+" : ""} 个一级部门` });
+    const token = await tenantToken(appId, appSecret);
+    try {
+      const d = await fsGet<{ items?: unknown[]; has_more?: boolean }>(token, "/contact/v3/departments/0/children", { page_size: "50", department_id_type: "open_department_id" });
+      return result({ ok: true, message: `连接正常，能读到 ${d.items?.length || 0}${d.has_more ? "+" : ""} 个一级部门` });
+    } catch (e) {
+      if (!(e instanceof FeishuApiError) || e.code !== 40004) throw e;
+      const sc = await fetchAuthorizedScopes(token);
+      if (!sc.deptIds.length && !sc.userIds.length) {
+        return result({ error: "应用凭据有效，但通讯录权限范围为空：请在飞书开发者后台「权限管理 › 通讯录权限范围」添加可访问的部门或成员，或设为全部员工" }, { status: 400 });
+      }
+      return result({
+        ok: true,
+        message: `连接正常（按授权范围可见 ${sc.deptIds.length} 个部门、${sc.userIds.length} 位成员；如需同步全公司请在飞书后台把通讯录权限范围设为全部员工）`,
+      });
+    }
   } catch (e) {
     return result({ error: (e as Error).message }, { status: 400 });
   }

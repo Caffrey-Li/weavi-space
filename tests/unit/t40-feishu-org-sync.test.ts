@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { planSync, type FsDept, type FsUser } from "@pm-collab/core/orgs/feishu-sync";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { fetchFeishuDirectory, planSync, type FsDept, type FsUser } from "@pm-collab/core/orgs/feishu-sync";
 
 const base = () => ({
   enterpriseId: "ent",
@@ -60,5 +60,27 @@ describe("T40 飞书组织同步：成员", () => {
     const p = planSync({ ...b, depts, users, options: { createUsers: true, moveUsers: false, deactivate: true } });
     expect(p.userDeactivate).toEqual([{ userId: "u1", name: "张三" }]);
     expect(p.userCreate).toEqual([]);
+  });
+});
+
+describe("T40 飞书组织同步：40004 无根部门权限自动回退授权范围", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("遇到 40004 时改查 /contact/v3/scopes 并拉取授权部门与直接授权成员", async () => {
+    const jsonRes = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes("/tenant_access_token/internal")) return jsonRes({ code: 0, tenant_access_token: "tok" });
+      if (url.includes("/departments/0/children")) return jsonRes({ code: 40004, msg: "no dept authority error" });
+      if (url.includes("/contact/v3/scopes")) return jsonRes({ code: 0, data: { department_ids: ["od_sub"], user_ids: ["ou_direct"] } });
+      if (url.includes("/departments/od_sub/children")) return jsonRes({ code: 0, data: { items: [] } });
+      if (url.includes("/departments/od_sub")) return jsonRes({ code: 0, data: { department: { open_department_id: "od_sub", name: "产品部", parent_department_id: "od_unseen_parent" } } });
+      if (url.includes("/users/find_by_department")) return jsonRes({ code: 0, data: { items: [{ open_id: "ou_dept", name: "王五", email: "w@a.com", department_ids: ["od_sub"] }] } });
+      if (url.includes("/users/ou_direct")) return jsonRes({ code: 0, data: { user: { open_id: "ou_direct", name: "赵六", email: "z@a.com" } } });
+      throw new Error(`unexpected url: ${url}`);
+    });
+    const dir = await fetchFeishuDirectory("cli_12345678", "secret");
+    expect(dir.depts).toEqual([{ id: "od_sub", name: "产品部", parentId: "0" }]);
+    expect(dir.users.map((u) => u.name)).toEqual(["王五", "赵六"]);
   });
 });

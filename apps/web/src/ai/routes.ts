@@ -5,6 +5,7 @@ import * as chat from "@pm-collab/core/ai/chat";
 import * as agent from "@pm-collab/core/agent/service";
 import * as rules from "@pm-collab/core/agent/rules";
 import * as budget from "@pm-collab/core/agent/budget";
+import * as memory from "@pm-collab/core/agent/memory";
 import * as copyConfig from "@pm-collab/core/ai/copy-config";
 import { ensureAgent } from "@/lib/agent-runner";
 
@@ -81,4 +82,17 @@ export const agentRuleById = {
 export const agentBudget = {
   GET: (req: Request) => run((s) => budget.budgetGET(s, new URL(req.url).searchParams.get("enterprise"))),
   PUT: async (req: Request) => { const b = await json(req); return run((s) => budget.budgetPUT(s, b)); },
+};
+/** 小围分层上下文与长期记忆（设置 · 小围记忆 & 纠偏沉淀） */
+export const agentMemories = {
+  GET: (req: Request) =>
+    run((s) => {
+      const sp = new URL(req.url).searchParams;
+      return memory.listMemories(s, { scope: sp.get("scope"), projectId: sp.get("projectId"), enterpriseId: sp.get("enterpriseId") });
+    }),
+  POST: async (req: Request) => { const b = await json(req); return run((s) => memory.createMemory(s, b)); },
+};
+export const agentMemoryById = {
+  PATCH: async (req: Request, ctx: Ctx) => { const b = await json(req); const { id } = await ctx.params; return run((s) => memory.updateMemory(s, id, b)); },
+  DELETE: async (_req: Request, ctx: Ctx) => { const { id } = await ctx.params; return run((s) => memory.deleteMemory(s, id)); },
 };

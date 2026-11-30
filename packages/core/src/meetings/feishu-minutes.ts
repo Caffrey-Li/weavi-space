@@ -39,3 +39,27 @@ export async function syncMinute(token: string): Promise<{ info: MinuteInfo | nu
     warning: text.status === "rejected" ? `没读到文字记录：${warn[warn.length - 1]}` : warn[0] || null,
   };
 }
+
+/** 11-30 飞书云文档 / 知识库链接（智能纪要、导出的妙记文字常常是一篇文档） */
+export function feishuDocLink(url: string) {
+  return /^https:\/\/[^/]+\/(docx|wiki)\/[A-Za-z0-9]{8,}/.test(String(url || "").trim());
+}
+
+/** 妙记链接或飞书文档链接 */
+export function isMeetingLink(url: string) {
+  return Boolean(minutesToken(url)) || feishuDocLink(url);
+}
+
+/** 同步妙记或飞书文档：返回和 syncMinute 一样的结构（文档的正文当作文字记录） */
+export async function syncMeetingLink(url: string): Promise<{ info: MinuteInfo | null; transcript: string | null; warning: string | null }> {
+  const token = minutesToken(url);
+  if (token) return syncMinute(token);
+  if (!feishuDocLink(url)) throw new Error("请粘贴飞书妙记链接（…/minutes/…）或飞书文档链接（…/docx/…、…/wiki/…）");
+  const { parseDocUrl, listSourceDocs, readDocx } = await import("../cloud-docs/feishu-docx");
+  const { docPlainText } = await import("../shared/doc-html");
+  const [first] = await listSourceDocs(parseDocUrl(url.trim()));
+  if (!first) throw new Error("链接里没有可读的文档");
+  const doc = await readDocx(first.token);
+  const text = docPlainText(doc.html).trim();
+  return { info: { title: doc.title.slice(0, 200), durationSec: null, createdAt: null }, transcript: text ? text.slice(0, 400_000) : null, warning: text ? null : "文档没有正文" };
+}

@@ -21,7 +21,7 @@ export function providerMeta(key: string) {
 
 export type ChatMessage = { role: "user" | "assistant"; content: string };
 export type ChatResult = { text: string; inputTokens: number; outputTokens: number };
-type Cred = { provider: string; baseUrl?: string | null; apiKey: string };
+export type Cred = { provider: string; baseUrl?: string | null; apiKey: string };
 
 /** 内网 / 本机地址：默认禁止（防止借模型接口探测服务器内网），本机测试时设 AI_ALLOW_PRIVATE_BASEURL=1 */
 export function privateHost(host: string) {
@@ -175,21 +175,42 @@ export async function chatWithTools(c: Cred, model: string, system: string, mess
   const meta = providerMeta(c.provider);
   if (!meta) throw new Error("不支持的厂商");
   if (meta.kind === "anthropic") {
+    const msgs = toAnthropicMessages(messages);
+    // Prompt Caching：把稳定前缀（system、tools 末尾、倒数第 2 条消息末尾）标为 ephemeral，降低多轮工具循环的输入成本
+    const cachedTools = tools.map((t, i) => ({
+      name: t.name,
+      description: t.description,
+      input_schema: t.parameters,
+      ...(i === tools.length - 1 ? { cache_control: { type: "ephemeral" } } : {}),
+    }));
+    if (msgs.length >= 2) {
+      const target = msgs[msgs.length - 2];
+      const lastBlock = target.content[target.content.length - 1];
+      if (lastBlock && typeof lastBlock === "object") {
+        target.content[target.content.length - 1] = { ...(lastBlock as Record<string, unknown>), cache_control: { type: "ephemeral" } };
+      }
+    }
     const d = await call(
       `${base(c)}/messages`,
       {
         method: "POST",
         headers: { "x-api-key": c.apiKey, "anthropic-version": "2023-06-01", "content-type": "application/json" },
-        body: JSON.stringify({ model, max_tokens: maxTokens, system, messages: toAnthropicMessages(messages), tools: tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.parameters })) }),
+        body: JSON.stringify({
+          model,
+          max_tokens: maxTokens,
+          system: [{ type: "text", text: system, cache_control: { type: "ephemeral" } }],
+          messages: msgs,
+          tools: cachedTools,
+        }),
       },
       90_000,
     );
     const blocks = (d.content as { type: string; text?: string; id?: string; name?: string; input?: unknown }[]) || [];
-    const u = (d.usage || {}) as { input_tokens?: number; output_tokens?: number };
+    const u = (d.usage || {}) as { input_tokens?: number; output_tokens?: number; cache_creation_input_tokens?: number; cache_read_input_tokens?: number };
     return {
       text: blocks.filter((b) => b.type === "text").map((b) => b.text).join(""),
       toolCalls: blocks.filter((b) => b.type === "tool_use").map((b) => ({ id: String(b.id), name: String(b.name), args: parseArgs(b.input) })),
-      inputTokens: u.input_tokens || 0,
+      inputTokens: (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.cache_read_input_tokens || 0),
       outputTokens: u.output_tokens || 0,
       truncated: d.stop_reason === "max_tokens",
     };

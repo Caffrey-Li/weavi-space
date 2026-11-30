@@ -5,6 +5,7 @@ import { result } from "../nova/result";
 import { credentialForUse } from "../ai/credentials";
 import type { AgentMsg } from "../ai/providers";
 import { cancelTask, enqueue, resolvePending } from "./loop";
+import { normalizePlan } from "./context-manager";
 import { budgetFor } from "./budget";
 import { myEnterprise } from "../ai/credentials";
 
@@ -13,7 +14,7 @@ import { myEnterprise } from "../ai/credentials";
 const iso = (d: Date | null | undefined) => (d ? d.toISOString() : null);
 
 export function taskView(t: {
-  id: string; status: string; goal: string; model: string; steps: number; maxSteps: number; maxTokens: number; inputTokens: number; outputTokens: number; result: string | null; error: string | null; pending: unknown; createdAt: Date; updatedAt: Date; finishedAt: Date | null;
+  id: string; status: string; goal: string; model: string; steps: number; maxSteps: number; maxTokens: number; inputTokens: number; outputTokens: number; result: string | null; error: string | null; pending: unknown; plan?: unknown; compactions?: number; createdAt: Date; updatedAt: Date; finishedAt: Date | null;
   source?: string; hops?: number; trigger?: unknown; conversationId?: string | null; rule?: { id: string; name: string } | null;
   stepRows?: { id: string; seq: number; kind: string; tool: string | null; level: string | null; args: unknown; summary: string; status: string; createdAt: Date }[];
 }) {
@@ -35,6 +36,8 @@ export function taskView(t: {
     result: t.result,
     error: t.error,
     pending: calls[0] ? { name: calls[0].name, args: calls[0].args } : null,
+    plan: normalizePlan(t.plan),
+    compactions: t.compactions || 0,
     createdAt: iso(t.createdAt),
     updatedAt: iso(t.updatedAt),
     finishedAt: iso(t.finishedAt),
