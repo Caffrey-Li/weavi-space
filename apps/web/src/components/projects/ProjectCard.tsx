@@ -24,14 +24,14 @@ export function ProjectCard({ p }: { p: ProjectCardData }) {
   return (
     <Link href={`/projects/${p.id}`} className={`nv-pcard${p.status === "archived" ? " is-archived" : ""}`}>
       <span
-        className={`nv-pcard-cover${p.coverUrl ? " has-image" : ""}`}
+        className={`nv-pcard-cover is-project${p.coverUrl ? " has-image" : ""}`}
         style={
           p.coverUrl
             ? { backgroundImage: `url("${p.coverUrl}")` }
             : { background: `color-mix(in srgb, ${tone} 10%, var(--nv-bg-surface))` }
         }
       >
-        <ProjectIcon name={p.name} src={p.iconUrl} size={32} />
+        <ProjectIcon name={p.name} src={p.iconUrl} size={48} className="nv-pcard-icon" />
       </span>
       <span className="nv-pcard-body">
         <span className="nv-pcard-name">{p.name}</span>

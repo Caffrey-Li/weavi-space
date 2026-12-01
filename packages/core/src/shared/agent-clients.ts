@@ -3,6 +3,7 @@
  * 写法按各家公开文档整理；是否真的可用以「测试连接」为准（Agent 用测试码调一次 weavi_connection_test 才算连通）。
  * 只支持本地命令方式的 Agent 用 mcp-remote 把 HTTP 转成命令（需要电脑上有 Node.js）。
  * 11-29：能一键安装的给安装链接（Cursor、VS Code），能用命令的给一条命令（Claude Code 默认 --scope user，Codex / Gemini 用原生 HTTP 写法），其余给配置文件。
+ * 11-30：只认配置文件的（Windsurf、Antigravity、Claude 桌面版、CodeBuddy / WorkBuddy，以及 Cursor 一键链接打不开时）加「一键写入」命令。
  */
 export const SERVER_NAME = "weavi-space";
 export const TEST_TOOL = "weavi_connection_test";
@@ -43,6 +44,18 @@ const bridgeArgs = (url: string, token: string) => ["-y", "mcp-remote", url, ...
 const bridgeEntry = (url: string, token: string) => json({ mcpServers: { [SERVER_NAME]: { command: "npx", args: bridgeArgs(url, token) } } });
 const b64 = (s: string) => btoa(String.fromCharCode(...new TextEncoder().encode(s)));
 
+/**
+ * 11-30「一键写入」：一条命令，从本系统下载公开的写入脚本（/api/agent-setup，不含密钥），令牌只作为本机命令行参数，
+ * 把 weavi-space 合并进 Agent 的配置文件（其他 MCP 不动，原文件备份为 .bak，重复执行只覆盖这一项）。需要 Node.js。
+ */
+const setupCmd = (kind: string) => (url: string, token: string) => `curl -fsSL ${url.replace(/\/api\/mcp$/, "")}/api/agent-setup | node - ${kind} ${url} ${token}`;
+const writeMethod = (kind: string, where: string): AgentMethod => ({
+  title: "一键写入（推荐）",
+  where: `在终端执行一次（需要 Node.js），自动写进 ${where}；已有的其他 MCP 不受影响，原文件备份为 .bak，重复执行只更新这一项`,
+  lang: "bash",
+  build: setupCmd(kind),
+});
+
 type PresetInput = Omit<AgentPreset, "where" | "lang" | "build">;
 const preset = (p: PresetInput): AgentPreset => {
   const first = p.methods[0];
@@ -81,6 +94,7 @@ export const AGENT_PRESETS: AgentPreset[] = [
       build: (url, token) => `cursor://anysphere.cursor-deeplink/mcp/install?name=${SERVER_NAME}&config=${encodeURIComponent(b64(JSON.stringify({ url, headers: auth(token) })))}`,
     },
     methods: [
+      writeMethod("cursor", "~/.cursor/mcp.json"),
       {
         title: "配置文件",
         where: "~/.cursor/mcp.json（没有就新建；已有 mcpServers 时只把 weavi-space 这一项加进去）",
@@ -123,9 +137,9 @@ export const AGENT_PRESETS: AgentPreset[] = [
     methods: [
       {
         title: "命令（推荐）",
-        where: "在终端执行一次，会把配置追加到 ~/.codex/config.toml",
+        where: "在终端执行一次（需要 Node.js），写进 ~/.codex/config.toml；重复执行（比如换令牌后）只更新这一段，原文件备份为 .bak",
         lang: "bash",
-        build: (url, token) => `mkdir -p ~/.codex && cat >> ~/.codex/config.toml <<'EOF'\n\n[mcp_servers.${SERVER_NAME}]\nurl = "${url}"\nhttp_headers = { "Authorization" = "Bearer ${token}" }\nEOF`,
+        build: setupCmd("codex"),
       },
       {
         title: "配置文件",
@@ -159,8 +173,9 @@ export const AGENT_PRESETS: AgentPreset[] = [
   preset({
     key: "windsurf",
     label: "Windsurf",
-    brief: "写进 mcp_config.json",
+    brief: "终端执行一条命令，或写进 mcp_config.json",
     methods: [
+      writeMethod("windsurf", "~/.codeium/windsurf/mcp_config.json"),
       {
         title: "配置文件",
         where: "Windsurf 设置 › Cascade › MCP Servers › View raw config（~/.codeium/windsurf/mcp_config.json）",
@@ -173,8 +188,9 @@ export const AGENT_PRESETS: AgentPreset[] = [
   preset({
     key: "claude_desktop",
     label: "Claude 桌面版",
-    brief: "写进 claude_desktop_config.json（需要 Node.js）",
+    brief: "终端执行一条命令（需要 Node.js）",
     methods: [
+      writeMethod("claude_desktop", "Claude 桌面版的 claude_desktop_config.json（通过 mcp-remote 转接）"),
       {
         title: "配置文件",
         where: "Claude 桌面版 设置 › 开发者 › 编辑配置（claude_desktop_config.json），通过 mcp-remote 转接",
@@ -187,8 +203,9 @@ export const AGENT_PRESETS: AgentPreset[] = [
   preset({
     key: "antigravity",
     label: "Antigravity",
-    brief: "写进 mcp_config.json",
+    brief: "终端执行一条命令，或写进 mcp_config.json",
     methods: [
+      writeMethod("antigravity", "~/.gemini/antigravity/mcp_config.json"),
       {
         title: "配置文件",
         where: "Antigravity 右上角 … › MCP Servers › Manage MCP Servers › View raw config（mcp_config.json）",
@@ -201,8 +218,9 @@ export const AGENT_PRESETS: AgentPreset[] = [
   preset({
     key: "codebuddy",
     label: "CodeBuddy / WorkBuddy",
-    brief: "写进 .mcp.json",
+    brief: "终端执行一条命令，或写进 .mcp.json",
     methods: [
+      writeMethod("codebuddy", "~/.codebuddy/.mcp.json（WorkBuddy 的 ~/.workbuddy/mcp.json 已存在时一起写）"),
       {
         title: "配置文件",
         where: "~/.codebuddy/.mcp.json（或项目根目录的 .mcp.json）",
@@ -280,10 +298,14 @@ export function testPrompt(code: string) {
 export type ConnState = "verified" | "testing" | "failed" | "untested" | "token_invalid";
 export const CONN_STATE_LABEL: Record<ConnState, string> = { verified: "已连通", testing: "测试中", failed: "连不上", untested: "未测试", token_invalid: "令牌失效" };
 
+/**
+ * 连接状态。11-30：已连通优先于「测试中」：点「测试连接」不会把已经连上的 Agent 打回「测试中 / 连不上」；
+ * Agent 每次握手（重启后会自动握手）都会刷新 verifiedAt，所以「连不上」只出现在从没连上过、或测试之后再也没有收到任何调用的情况。
+ */
 export function connState(c: { verifiedAt: Date | string | null; lastTestAt: Date | string | null; testCode: string | null; testExpiresAt: Date | string | null }, tokenOk: boolean, now = new Date()): ConnState {
   if (!tokenOk) return "token_invalid";
-  if (c.testCode && c.testExpiresAt && new Date(c.testExpiresAt).getTime() > now.getTime()) return "testing";
   if (c.verifiedAt && (!c.lastTestAt || new Date(c.verifiedAt).getTime() >= new Date(c.lastTestAt).getTime())) return "verified";
+  if (c.testCode && c.testExpiresAt && new Date(c.testExpiresAt).getTime() > now.getTime()) return "testing";
   if (c.lastTestAt) return "failed";
   return "untested";
 }

@@ -5,31 +5,10 @@ import { ROLE_LABELS } from "@/lib/constants";
 import { useToast } from "@/components/ui/Toast";
 import { ChevronDown, ChevronRight, Info, Lock, RotateCcw } from "lucide-react";
 import { WorkHeader } from "@/components/layout/WorkHeader";
+import { FEATURE_HINT, groupFeatures } from "./featureGroups";
 
 type Feature = { key: string; label: string };
 type PermRow = { role: string; feature: string; allowed: boolean };
-
-/** 功能点分组（方案 A：按角色集中配置） */
-const GROUPS: { label: string; keys: string[] }[] = [
-  { label: "管理", keys: ["users.manage", "project.edit", "members.manage"] },
-  { label: "需求与协作", keys: ["requirements.create", "requirements.edit", "board.move", "docs.edit", "products.manage"] },
-  { label: "交付与进展", keys: ["releases.manage", "bugs.edit", "bugs.delete", "leadership.view"] },
-];
-
-const FEATURE_HINT: Record<string, string> = {
-  "users.manage": "新建账号、改岗位、停用与重置密码，也包括本页的权限配置",
-  "project.edit": "新建项目、编辑项目信息与项目资料",
-  "members.manage": "按岗位把人加入或移出项目",
-  "requirements.create": "在需求池新建需求、同步飞书排期表",
-  "requirements.edit": "编辑需求内容、归属项目与负责人",
-  "board.move": "在看板、需求池中改需求状态",
-  "releases.manage": "新建发版、选需求、冻结与上线",
-  "bugs.edit": "提交、编辑 Bug 并改状态",
-  "bugs.delete": "把 Bug 移入回收站（含批量删除）和从回收站恢复",
-  "leadership.view": "查看进展总览",
-  "docs.edit": "在项目空间新建、编辑、发布文档页面",
-  "products.manage": "新建产品，维护产品的菜单层级和功能模块",
-};
 
 const key = (role: string, feature: string) => `${role}::${feature}`;
 
@@ -155,7 +134,7 @@ export function PermissionByRole({
   const isAdmin = role === "admin";
   const editable = canEdit && !saving && !isAdmin;
   const on = (r: string, f: string) => (r === "admin" ? true : !!draft[key(r, f)]);
-  const groups = GROUPS.map((g) => ({ ...g, keys: g.keys.filter((k) => features.some((f) => f.key === k)) }));
+  const groups = groupFeatures(features);
   const total = groups.reduce((n, g) => n + g.keys.length, 0);
   const countOn = (r: string) => groups.reduce((n, g) => n + g.keys.filter((k) => on(r, k)).length, 0);
   const changedFor = (r: string) => changes.filter((k) => k.startsWith(`${r}::`)).length;

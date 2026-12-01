@@ -1,4 +1,5 @@
 import { ReviewPanel } from "@/components/reviews/ReviewPanel";
+import { DocTocSpy } from "@/components/docs/DocTocSpy";
 import Link from "next/link";
 import { DocContent } from "@/components/docs/DocContent";
 import { notFound } from "next/navigation";
@@ -286,7 +287,8 @@ export default async function DocReadPage(props: { params: Promise<{ id: string;
         </article>
 
         {toc.length > 1 ? (
-          <nav className="doc-toc" aria-label="本页目录">
+          <nav className="doc-toc" id="doc-toc" aria-label="本页目录">
+            <DocTocSpy navId="doc-toc" />
             <p className="doc-toc-title">本页目录</p>
             <ul>
               {toc.map((t) => (

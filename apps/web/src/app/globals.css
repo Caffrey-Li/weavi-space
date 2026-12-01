@@ -4980,6 +4980,9 @@ button.rq-val:disabled { cursor: default; }
 }
 .nv-pcard-cover img { width: 100%; height: 100%; object-fit: cover; object-position: top center; transition: transform 300ms ease; }
 .nv-pcard:hover .nv-pcard-cover img { transform: scale(1.03); }
+/* 11-30：项目卡的封面和产品卡共用 .nv-pcard-cover（168 高），项目图标在封面里水平、垂直居中 */
+.nv-pcard-cover.is-project { display: flex; align-items: center; justify-content: center; padding: 0; }
+.nv-pcard-cover.is-project .nv-pcard-icon { width: 48px; height: 48px; border-radius: var(--nv-radius-lg); box-shadow: 0 0 0 3px var(--nv-bg-surface), var(--nv-shadow-sm); transform: none; }
 .nv-pcard-art { display: flex; height: 100%; flex-direction: column; align-items: center; justify-content: center; gap: 10px; }
 .nv-pcard-art .nv-prod-glyph { border-radius: var(--nv-radius-lg); background: var(--nv-bg-surface) !important; box-shadow: var(--nv-shadow-sm); }
 .nv-pcard-art-code { color: color-mix(in srgb, var(--pc-tone) 80%, var(--nv-text-primary)); font-size: 13px; font-weight: 600; letter-spacing: 0.12em; }
@@ -6836,3 +6839,75 @@ button.nv-nav-item { width: 100%; text-align: left; }
 .nv-mem-content { margin: 8px 0 6px; white-space: pre-wrap; color: var(--nv-text-primary); font-size: 13px; line-height: 1.55; }
 .nv-mem-meta { font-size: 12px; color: var(--nv-text-tertiary); }
 .nv-mem-empty { padding: 16px; border-top: 1px solid var(--nv-border-subtle); color: var(--nv-text-tertiary); font-size: 13px; }
+
+/* ── 11-30 文档排版（参照飞书云文档）：阅读页和编辑页共用 ──
+ * 正文区用中性灰（不跟随 weavi 暖色皮肤），字号层级 32 / 24 / 20 / 17 / 15，行高 1.75，正文列宽 820，
+ * 代码块、表格、引用、信息面板统一浅灰描边，目录细线 + 当前标题高亮。只作用于 .doc-read / .doc-editor，需求描述、评论不受影响。
+ * 颜色集中定义在这里（--doc-*），深色主题另有一组。 */
+.doc-read, .doc-editor {
+  --doc-text: #1F2329; --doc-text-2: #646A73; --doc-text-3: #8F959E;
+  --doc-line: #DEE0E3; --doc-line-soft: #EFF0F1; --doc-fill: #F5F6F7; --doc-fill-2: #F2F3F5; --doc-link: #3370FF;
+  --doc-info-bg: #F0F4FF; --doc-info-line: #BACEFD; --doc-info: #3370FF;
+  --doc-warn-bg: #FFF5EB; --doc-warn-line: #FED4A4; --doc-warn: #ED6D0C;
+  --doc-danger-bg: #FEF1F1; --doc-danger-line: #FBBFBC; --doc-danger: #F54A45;
+  --doc-ok-bg: #F0FBEF; --doc-ok-line: #B7EDB1; --doc-ok: #2EA121;
+}
+[data-theme="dark"] .doc-read, [data-theme="dark"] .doc-editor {
+  --doc-text: #EBEBEB; --doc-text-2: #A6A6A6; --doc-text-3: #757575;
+  --doc-line: #3B3B3B; --doc-line-soft: #2E2E2E; --doc-fill: #262626; --doc-fill-2: #2B2B2B; --doc-link: #4C88FF;
+  --doc-info-bg: #1C2A47; --doc-info-line: #2B4A86; --doc-info: #4C88FF;
+  --doc-warn-bg: #3A2A16; --doc-warn-line: #6B4519; --doc-warn: #F5913D;
+  --doc-danger-bg: #3D1E1E; --doc-danger-line: #6E2D2B; --doc-danger: #F76964;
+  --doc-ok-bg: #1C3320; --doc-ok-line: #2C5C2F; --doc-ok: #52C247;
+}
+.doc-read-layout { max-width: 1160px; padding: 48px 32px 120px; }
+@media (min-width: 1200px) { .doc-read-layout { grid-template-columns: minmax(0, 820px) 200px; justify-content: center; gap: 56px; } }
+@media (max-width: 899px) { .doc-read-layout { padding: 20px 16px 72px; } }
+.doc-canvas { max-width: 868px; padding: 48px 24px 160px; }
+.doc-read .doc-title, .doc-editor .doc-title-input { color: var(--doc-text); font-size: 32px; font-weight: 600; line-height: 44px; letter-spacing: 0; }
+.doc-read .doc-title { margin-top: 12px; }
+.doc-read .doc-byline { margin: 14px 0 28px; padding-bottom: 20px; border-bottom: 1px solid var(--doc-line-soft); color: var(--doc-text-2); font-size: 12px; line-height: 20px; }
+.doc-read .doc-byline-sub { color: var(--doc-text-3); }
+.doc-read .doc-content, .doc-editor .doc-content { color: var(--doc-text); font-size: 15px; line-height: 1.75; letter-spacing: 0.01em; }
+.doc-read .doc-content > * + *, .doc-editor .doc-content > * + * { margin-top: 8px; }
+.doc-read .doc-content :is(h1, h2, h3, h4), .doc-editor .doc-content :is(h1, h2, h3, h4) { color: var(--doc-text); font-weight: 600; scroll-margin-top: 72px; }
+.doc-read .doc-content h1, .doc-editor .doc-content h1 { margin-top: 36px; font-size: 24px; line-height: 36px; }
+.doc-read .doc-content h2, .doc-editor .doc-content h2 { margin-top: 28px; font-size: 20px; line-height: 30px; }
+.doc-read .doc-content h3, .doc-editor .doc-content h3 { margin-top: 22px; font-size: 17px; line-height: 26px; }
+.doc-read .doc-content h4, .doc-editor .doc-content h4 { margin-top: 18px; font-size: 15px; line-height: 24px; }
+.doc-read .doc-content > :first-child, .doc-editor .doc-content > :first-child { margin-top: 0; }
+.doc-read .doc-content :is(ul, ol), .doc-editor .doc-content :is(ul, ol) { padding-left: 22px; }
+.doc-read .doc-content li + li, .doc-editor .doc-content li + li { margin-top: 2px; }
+.doc-read .doc-content li::marker, .doc-editor .doc-content li::marker { color: var(--doc-text-3); }
+.doc-read .doc-content :is(strong, b), .doc-editor .doc-content :is(strong, b) { font-weight: 600; }
+.doc-read .doc-content a, .doc-editor .doc-content a { color: var(--doc-link); }
+.doc-read .doc-content blockquote, .doc-editor .doc-content blockquote { margin: 12px 0; padding: 0 0 0 12px; border-left: 2px solid var(--doc-line); color: var(--doc-text-2); }
+.doc-read .doc-content pre, .doc-editor .doc-content pre { margin: 12px 0; padding: 14px 16px; border: 1px solid var(--doc-line); border-radius: 6px; background: var(--doc-fill); color: var(--doc-text); font-size: 13px; line-height: 22px; }
+.doc-read .doc-content :not(pre) > code, .doc-editor .doc-content :not(pre) > code { margin: 0 2px; padding: 1px 5px; border: 1px solid var(--doc-line); border-radius: 4px; background: var(--doc-fill-2); color: var(--doc-text); font-size: 0.86em; }
+.doc-read .doc-content hr, .doc-editor .doc-content hr { margin: 24px 0; border-top: 1px solid var(--doc-line); }
+.doc-read .doc-content table, .doc-editor .doc-content table { margin: 12px 0; border: 1px solid var(--doc-line); border-radius: 6px; font-size: 14px; line-height: 22px; }
+.doc-read .doc-content :is(th, td), .doc-editor .doc-content :is(th, td) { padding: 8px 12px; border-bottom: 1px solid var(--doc-line); }
+.doc-read .doc-content :is(td + td, th + th), .doc-editor .doc-content :is(td + td, th + th) { border-left: 1px solid var(--doc-line); }
+.doc-read .doc-content th, .doc-editor .doc-content th { background: var(--doc-fill); color: var(--doc-text); font-size: 14px; font-weight: 600; }
+.doc-read .doc-content img, .doc-editor .doc-content img { margin: 12px 0; border: 0; border-radius: 6px; }
+.doc-read .doc-content .doc-panel, .doc-editor .doc-content .doc-panel { margin: 12px 0; padding: 12px 16px 12px 44px; border: 1px solid var(--doc-info-line); border-radius: 8px; background: var(--doc-info-bg); }
+.doc-read .doc-content .doc-panel::before, .doc-editor .doc-content .doc-panel::before { top: 15px; left: 16px; color: var(--doc-info); }
+.doc-read .doc-content .doc-panel[data-tone="note"], .doc-editor .doc-content .doc-panel[data-tone="note"] { border-color: var(--doc-warn-line); background: var(--doc-warn-bg); }
+.doc-read .doc-content .doc-panel[data-tone="note"]::before, .doc-editor .doc-content .doc-panel[data-tone="note"]::before { color: var(--doc-warn); }
+.doc-read .doc-content .doc-panel[data-tone="warning"], .doc-editor .doc-content .doc-panel[data-tone="warning"] { border-color: var(--doc-danger-line); background: var(--doc-danger-bg); }
+.doc-read .doc-content .doc-panel[data-tone="warning"]::before, .doc-editor .doc-content .doc-panel[data-tone="warning"]::before { color: var(--doc-danger); }
+.doc-read .doc-content .doc-panel[data-tone="success"], .doc-editor .doc-content .doc-panel[data-tone="success"] { border-color: var(--doc-ok-line); background: var(--doc-ok-bg); }
+.doc-read .doc-content .doc-panel[data-tone="success"]::before, .doc-editor .doc-content .doc-panel[data-tone="success"]::before { color: var(--doc-ok); }
+.doc-read .doc-content .doc-panel[data-tone="neutral"], .doc-editor .doc-content .doc-panel[data-tone="neutral"] { border-color: var(--doc-line); background: var(--doc-fill); }
+.doc-read .doc-content .doc-panel[data-tone="neutral"]::before, .doc-editor .doc-content .doc-panel[data-tone="neutral"]::before { color: var(--doc-text-2); }
+.doc-read .doc-content .doc-mermaid, .doc-editor .doc-content .doc-mermaid { margin: 12px 0; padding: 20px; border: 1px solid var(--doc-line); border-radius: 6px; background: transparent; }
+.doc-read .doc-content .doc-math { margin: 12px 0; padding: 8px 0; color: var(--doc-text); }
+.doc-read .doc-toc { top: 72px; max-height: calc(100vh - 120px); overflow-y: auto; font-size: 13px; }
+.doc-read .doc-toc-title { margin-bottom: 8px; color: var(--doc-text-3); font-size: 12px; }
+.doc-read .doc-toc ul { border-left: 1px solid var(--doc-line); }
+.doc-read .doc-toc li a { margin-left: -1px; padding: 5px 0 5px 12px; border-left: 2px solid transparent; color: var(--doc-text-2); line-height: 20px; }
+.doc-read .doc-toc li.lv-3 a { padding-left: 24px; font-size: 12px; }
+.doc-read .doc-toc li a:hover { border-left-color: transparent; color: var(--doc-text); }
+.doc-read .doc-toc li a[aria-current="true"] { border-left-color: var(--doc-link); color: var(--doc-link); font-weight: 500; }
+.doc-read .doc-related { margin-top: 48px; padding-top: 24px; border-top: 1px solid var(--doc-line-soft); }
+.doc-read > .nv-flow-docbar { border-bottom: 1px solid var(--doc-line-soft); background: var(--doc-fill); color: var(--doc-text-2); }

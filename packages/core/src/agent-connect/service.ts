@@ -30,6 +30,7 @@ function loadRows(userId: string, id?: string) {
 export function connectionView(c: Row) {
   const ok = tokenOk(c.token);
   const state = connState(c, ok);
+  const testActive = ok && Boolean(c.testCode && c.testExpiresAt && c.testExpiresAt.getTime() > Date.now());
   return {
     id: c.id,
     name: c.name,
@@ -44,8 +45,9 @@ export function connectionView(c: Row) {
     lastSeenAt: iso(c.lastSeenAt || c.token.lastUsedAt),
     lastTestAt: iso(c.lastTestAt),
     testDetail: c.testDetail,
-    testPrompt: state === "testing" && c.testCode ? testPrompt(c.testCode) : null,
-    testExpiresAt: state === "testing" ? iso(c.testExpiresAt) : null,
+    // 11-30：已连通时点「测试连接」也给测试指令（可选），状态仍是「已连通」
+    testPrompt: testActive ? testPrompt(c.testCode!) : null,
+    testExpiresAt: testActive ? iso(c.testExpiresAt) : null,
     scopes: c.token.scopes,
     tokenExpiresAt: iso(c.token.expiresAt),
     createdAt: iso(c.createdAt),
@@ -157,7 +159,9 @@ export async function startTest(session: SessionUser, id: string, toolCount: num
   checks.push({ ok: toolCount > 0, label: `${toolCount} 个工具可用` });
   if (!ok) return result({ checks, connection: connectionView(c) });
   const code = Array.from({ length: 6 }, () => CODE_ALPHABET[randomInt(CODE_ALPHABET.length)]).join("");
-  await prisma.agentConnection.update({ where: { id }, data: { testCode: code, testExpiresAt: new Date(Date.now() + TEST_MINUTES * 60_000), lastTestAt: new Date(), testDetail: null } });
+  // 11-30：已经连通的只发测试码、不记 lastTestAt，状态保持「已连通」（以前会被打回「测试中」，15 分钟后变「连不上」）
+  const wasVerified = connState(c, ok) === "verified";
+  await prisma.agentConnection.update({ where: { id }, data: { testCode: code, testExpiresAt: new Date(Date.now() + TEST_MINUTES * 60_000), ...(wasVerified ? {} : { lastTestAt: new Date(), testDetail: null }) } });
   const [row] = await loadRows(session.id, id);
   return result({ checks, connection: connectionView(row) });
 }
@@ -170,20 +174,28 @@ export async function getConnection(session: SessionUser, id: string) {
 
 // ---------- MCP 一侧（令牌身份） ----------
 
-/** MCP initialize：记下 Agent 报的名字和版本 */
+/**
+ * MCP initialize：记下 Agent 报的名字和版本。
+ * 11-29：Agent 读到配置后会自动握手，这就算连上了。11-30：每次握手都算（Agent 重启后会重新握手），
+ * 以前只有第一次握手记连通，重启后再点「测试连接」就会因为等不到测试工具调用而变成「连不上」。
+ */
 export async function recordClient(tokenId: string, info: unknown) {
   const i = (info && typeof info === "object" ? info : {}) as { name?: unknown; version?: unknown };
   const name = String(i.name || "").slice(0, 80) || null;
   const version = String(i.version || "").slice(0, 40) || null;
   const now = new Date();
-  await prisma.agentConnection.updateMany({ where: { tokenId }, data: { clientName: name, clientVersion: version, lastSeenAt: now } });
-  // 11-29：Agent 读到配置后会自动握手，这就算连上了，不必再让用户发测试指令（还没验证过的才写，不覆盖测试结果）
-  await prisma.agentConnection.updateMany({ where: { tokenId, verifiedAt: null }, data: { verifiedAt: now, testCode: null, testExpiresAt: null, testDetail: "Agent 已自动连上" } });
+  await prisma.agentConnection.updateMany({ where: { tokenId }, data: { clientName: name, clientVersion: version, lastSeenAt: now, verifiedAt: now, testCode: null, testExpiresAt: null } });
+  await prisma.agentConnection.updateMany({ where: { tokenId, testDetail: null }, data: { testDetail: "Agent 已自动连上" } });
 }
 
-/** 每次调用刷新「最近使用」（一分钟内只写一次） */
+/**
+ * 每次 MCP 请求：刷新「最近使用」（一分钟内只写一次）；正在测试时收到任何调用都算连通
+ * （Agent 重启后的 tools/list、或用户让 Agent 调任意工具，都说明这张令牌从 Agent 那边能用）。
+ */
 export async function touchClient(tokenId: string) {
-  await prisma.agentConnection.updateMany({ where: { tokenId, OR: [{ lastSeenAt: null }, { lastSeenAt: { lt: new Date(Date.now() - 60_000) } }] }, data: { lastSeenAt: new Date() } });
+  const now = new Date();
+  await prisma.agentConnection.updateMany({ where: { tokenId, testCode: { not: null }, testExpiresAt: { gt: now } }, data: { verifiedAt: now, testCode: null, testExpiresAt: null, testDetail: "测试期间收到 Agent 调用", lastSeenAt: now } });
+  await prisma.agentConnection.updateMany({ where: { tokenId, OR: [{ lastSeenAt: null }, { lastSeenAt: { lt: new Date(now.getTime() - 60_000) } }] }, data: { lastSeenAt: now } });
 }
 
 /**

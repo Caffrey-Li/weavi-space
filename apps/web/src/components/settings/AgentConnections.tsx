@@ -1,7 +1,7 @@
 "use client";
 
 import { READ_SCOPES, SCOPE_LABEL, WRITE_SCOPES } from "@pm-collab/core/api-tokens/scopes";
-import { useCallback, useEffect, useId, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Check, ChevronLeft, Copy, ExternalLink, Loader2, Plus, X } from "lucide-react";
 import { AGENT_PRESETS, mcpUrlOf, presetOf, type ConnState } from "@pm-collab/core/shared/agent-clients";
 import { ActionMenu } from "@/components/ui/ActionMenu";
@@ -49,7 +49,7 @@ function metaLine(c: Conn) {
   const left = daysLeft(c.tokenExpiresAt);
   const exp = left === null ? "" : `令牌 ${left} 天后到期`;
   if (c.state === "verified") return [c.clientName ? `${c.clientName}${c.clientVersion ? ` ${c.clientVersion}` : ""}` : "", c.testDetail || "", c.lastSeenAt ? `最近使用 ${fmt(c.lastSeenAt)}` : "", exp].filter(Boolean).join(" · ");
-  if (c.state === "failed") return `${fmt(c.lastTestAt)} 测试没有收到调用：检查配置文件、系统地址和令牌`;
+  if (c.state === "failed") return `${fmt(c.lastTestAt)} 测试后没有收到调用：重启 Agent 会自动重新连上；仍不行再检查配置、地址和令牌`;
   if (c.state === "testing") return "正在等 Agent 调用测试工具";
   if (c.state === "token_invalid") return "令牌已吊销或过期：换一张令牌后重新配置";
   return ["还没测试", exp].filter(Boolean).join(" · ");
@@ -102,15 +102,21 @@ export function AgentConnections() {
   const cur = view.mode === "setup" ? list?.find((c) => c.id === view.id) || null : null;
 
   // 11-29：配置页上没连通就每 3 秒看一次：Agent 读到配置后会自动握手，页面随之变成「已连通」
-  const waiting = view.mode === "setup" && Boolean(cur) && cur?.state !== "verified" && cur?.state !== "token_invalid";
+  // 11-30：已连通但发了测试指令时也继续看，直到 Agent 调用测试工具
+  const waiting = view.mode === "setup" && Boolean(cur) && cur?.state !== "token_invalid" && (cur?.state !== "verified" || Boolean(cur?.testPrompt));
   const cid = cur?.id;
+  const curRef = useRef(cur);
+  useEffect(() => {
+    curRef.current = cur;
+  }, [cur]);
   useEffect(() => {
     if (!waiting || !cid) return;
     const t = setInterval(async () => {
       const d = await fetch(`/api/me/agents/${cid}`, { cache: "no-store" }).then((r) => r.json()).catch(() => null);
       if (d?.connection) {
+        const before = curRef.current;
         setList((l) => (l || []).map((x) => (x.id === cid ? d.connection : x)));
-        if (d.connection.state === "verified") toast.success("已连通");
+        if (d.connection.state === "verified" && !d.connection.testPrompt && (before?.state !== "verified" || before?.testPrompt)) toast.success(before?.testPrompt ? "测试通过" : "已连通");
       }
     }, 3000);
     return () => clearInterval(t);
@@ -252,7 +258,8 @@ export function AgentConnections() {
   const pick = (key: string) => {
     setMethod(0);
     if (view.mode === "new") setForm((f) => ({ ...f, kind: key, name: f.name.endsWith("· 我的电脑") ? `${presetOf(key)?.label} · 我的电脑` : f.name }));
-    else if (cur) void savePatch(cur, { kind: key });
+    // 11-30：换了 Agent 时，默认名称跟着换（以前会出现「Claude Code · 我的电脑」实际是 Antigravity）
+    else if (cur) void savePatch(cur, { kind: key, ...(cur.name.endsWith("· 我的电脑") ? { name: `${presetOf(key)?.label} · 我的电脑` } : {}) });
   };
 
   return (
@@ -416,7 +423,7 @@ export function AgentConnections() {
             <div className="nv-agents-head">
               <div className="nv-skills-head">
                 <h2 id={`${id}-s3`}>3 确认连通</h2>
-                <p>配置好后重开 {preset.label}，它会自动连上本系统，这里随之显示「已连通」。也可以发一句测试指令，确认工具真的能调用。</p>
+                <p>配置好后重开 {preset.label}，它会自动连上本系统，这里随之显示「已连通」；以后每次重开都会自动重新连上。想确认工具真的能调用，可以再发一句测试指令。</p>
               </div>
               <button type="button" className="btn-secondary nv-head-btn" onClick={() => void startTest(cur)}>
                 {cur.state === "testing" ? "重新测试" : "发测试指令"}
@@ -447,20 +454,20 @@ export function AgentConnections() {
               ))}
               {cur.testPrompt ? (
                 <div className="nv-agents-say">
-                  <span>在 {preset.label} 里发这句话：</span>
+                  <span>{cur.state === "verified" ? `（可选）在 ${preset.label} 里发这句话，确认工具能调用：` : `在 ${preset.label} 里发这句话，或直接重开 ${preset.label}：`}</span>
                   <div>
                     <code>{cur.testPrompt}</code>
                     <CopyBtn text={cur.testPrompt} />
                   </div>
-                  <p className="nv-agents-wait" role="status">
+                  {cur.state === "verified" ? null : <p className="nv-agents-wait" role="status">
                     还在等 {preset.label} 调用（{cur.testExpiresAt ? `${fmt(cur.testExpiresAt)} 前有效` : "15 分钟内有效"}）。常见原因：配置没保存或没重启 Agent、地址从你电脑打不开、令牌复制不全。
-                  </p>
+                  </p>}
                 </div>
               ) : null}
               {cur.state === "failed" ? (
                 <p className="is-bad" role="status">
                   <X size={14} aria-hidden="true" />
-                  {fmt(cur.lastTestAt)} 那次测试 15 分钟内没有收到调用。检查配置、重启 Agent 后再试。
+                  {fmt(cur.lastTestAt)} 那次测试后没有收到 {preset.label} 的任何调用。重开 {preset.label}（会自动重新连上）；还不行再检查配置文件、系统地址和令牌。
                 </p>
               ) : null}
             </div>

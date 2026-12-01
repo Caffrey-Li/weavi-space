@@ -363,6 +363,7 @@ export function AppShell({
   canCreate,
   canCreateBug,
   canManageProducts,
+  canViewLeadership = true,
   productNav,
   system,
   canManageOrg = false,
@@ -389,6 +390,8 @@ export function AppShell({
   canCreate?: boolean;
   canCreateBug?: boolean;
   canManageProducts?: boolean;
+  /** 11-30：角色权限「查看进展总览」 */
+  canViewLeadership?: boolean;
   productNav?: ProductNavData;
   /** 「设置 · 常规」：系统名称、标志、每周起始日 */
   system?: { name: string; logo: string; weekStart: string };
@@ -566,6 +569,7 @@ export function AppShell({
                   canCreate={canCreate}
                   canCreateBug={canCreateBug}
                   canManageProducts={canManageProducts}
+                  canViewLeadership={canViewLeadership}
                   productNav={productNav}
                   systemName={system?.name}
                   systemLogo={system?.logo}

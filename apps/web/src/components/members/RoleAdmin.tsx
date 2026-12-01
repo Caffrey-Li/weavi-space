@@ -4,6 +4,7 @@ import { useEffect, useId, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ChevronDown, ChevronRight, Lock, Pencil, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { WorkHeader } from "@/components/layout/WorkHeader";
+import { FEATURE_HINT, groupFeatures } from "./featureGroups";
 import { Modal, ModalCancelButton } from "@/components/ui/Modal";
 import { useConfirm } from "@/components/ui/Confirm";
 import { useToast } from "@/components/ui/Toast";
@@ -29,27 +30,6 @@ export type RoleAdminRow = {
 };
 type Opt = { id: string; name: string };
 
-/** 功能点分组 */
-const GROUPS: { label: string; keys: string[] }[] = [
-  { label: "管理", keys: ["users.manage", "project.edit", "members.manage"] },
-  { label: "需求与协作", keys: ["requirements.create", "requirements.edit", "board.move", "docs.edit", "products.manage"] },
-  { label: "交付与进展", keys: ["releases.manage", "bugs.edit", "bugs.delete", "leadership.view"] },
-];
-
-const FEATURE_HINT: Record<string, string> = {
-  "users.manage": "新建账号、调整角色和岗位、停用与重置密码，也包括本页、岗位和组织架构的配置",
-  "project.edit": "新建项目、编辑项目信息与项目资料",
-  "members.manage": "把人加入或移出项目，调整项目内岗位",
-  "requirements.create": "在需求池新建需求、同步飞书排期表",
-  "requirements.edit": "编辑需求内容、归属项目与负责人",
-  "board.move": "在看板、需求池中改需求状态",
-  "releases.manage": "新建发版、选需求、冻结与上线",
-  "bugs.edit": "提交、编辑 Bug 并改状态",
-  "bugs.delete": "把 Bug 移入回收站（含批量删除）和从回收站恢复",
-  "leadership.view": "查看进展总览",
-  "docs.edit": "在项目空间新建、编辑、发布文档页面",
-  "products.manage": "新建产品，维护产品的菜单层级和功能模块",
-};
 
 /** 角色色点：内置角色固定色，自定义角色统一紫色 */
 const ROLE_DOT: Record<string, string> = {
@@ -136,7 +116,7 @@ export function RoleAdmin({ roles: initial, features, canEdit, createIn = [], en
     return () => window.removeEventListener("beforeunload", warn);
   }, [dirtyCount]);
 
-  const groups = GROUPS.map((g) => ({ ...g, keys: g.keys.filter((k) => features.some((f) => f.key === k)) }));
+  const groups = groupFeatures(features);
   const total = groups.reduce((n, g) => n + g.keys.length, 0);
   const on = (k: string, f: string) => (k === "admin" ? true : Boolean(drafts[k]?.permissions[f]));
   const countOn = (k: string) => groups.reduce((n, g) => n + g.keys.filter((f) => on(k, f)).length, 0);

@@ -19,7 +19,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const user = await getSession();
   // 令牌还在但服务端已判定失效：先清 Cookie 再回登录页
   if (!user) redirect("/api/auth/logout?next=/login");
-  const { allRequirements, myRequirements, myBugs, projects, canCreate, canCreateBug, canManageProducts, productNav, system, roles, positions, flows } = await loadAppLayoutData(user);
+  const { allRequirements, myRequirements, myBugs, projects, canCreate, canCreateBug, canManageProducts, canViewLeadership, productNav, system, roles, positions, flows } = await loadAppLayoutData(user);
   const isEntAdmin = user.globalRole !== "admin" && Boolean(await enterpriseAdminOf(user.id));
   return (
     <AppShell
@@ -28,6 +28,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       canCreate={canCreate}
       canCreateBug={canCreateBug}
       canManageProducts={canManageProducts}
+      canViewLeadership={canViewLeadership}
       productNav={productNav}
       system={{ name: system.name, logo: system.logo, weekStart: system.weekStart }}
       // 现状：成员管理、角色权限对所有登录用户只读可见，编辑仍由 users.manage 控制

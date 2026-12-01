@@ -11,7 +11,7 @@ import { checkPageSession, isDemoSession } from "@/lib/session-check";
  * 接口：每个路由自己调 getSession，这里只看有没有 Cookie。
  */
 const COOKIE = "pm_session";
-const PUBLIC = ["/login", "/forgot-password", "/invite", "/api/auth/guest", "/api/auth/demo", "/api/auth/login", "/api/auth/feishu", "/api/auth/sso", "/api/auth/code", "/api/auth/invite", "/api/auth/login-options", "/api/healthz"];
+const PUBLIC = ["/login", "/forgot-password", "/invite", "/api/auth/guest", "/api/auth/demo", "/api/auth/login", "/api/auth/feishu", "/api/auth/sso", "/api/auth/code", "/api/auth/invite", "/api/auth/login-options", "/api/healthz", "/api/agent-setup"];
 const WRITE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 const UPLOAD_FILE = /^[a-zA-Z0-9_-]+\.(jpg|jpeg|png|webp|gif|svg)$/;
 const isDev = process.env.NODE_ENV !== "production";

@@ -31,10 +31,12 @@ describe("配置写法", () => {
       }
     }
   });
+  // 11-30：只认配置文件的 Agent 第一种写法改成「一键写入」命令，配置文件写法排在后面
+  const fileOf = (key: string) => presetOf(key)!.methods.find((m) => m.lang === "json")!.build(url, "t");
   it("各家字段名不同", () => {
-    expect(JSON.parse(presetOf("cursor")!.methods[0].build(url, "t")).mcpServers["weavi-space"].url).toBe(url);
-    expect(JSON.parse(presetOf("antigravity")!.build(url, "t")).mcpServers["weavi-space"].serverUrl).toBe(url);
-    expect(JSON.parse(presetOf("windsurf")!.build(url, "t")).mcpServers["weavi-space"].serverUrl).toBe(url);
+    expect(JSON.parse(fileOf("cursor")).mcpServers["weavi-space"].url).toBe(url);
+    expect(JSON.parse(fileOf("antigravity")).mcpServers["weavi-space"].serverUrl).toBe(url);
+    expect(JSON.parse(fileOf("windsurf")).mcpServers["weavi-space"].serverUrl).toBe(url);
     expect(JSON.parse(presetOf("gemini_cli")!.methods[1].build(url, "t")).mcpServers["weavi-space"].httpUrl).toBe(url);
     expect(presetOf("claude_code")!.build(url, "t")).toBe(`claude mcp add --transport http --scope user weavi-space ${url} --header "Authorization: Bearer t"`);
     expect(presetOf("codex")!.methods[1].build(url, "t")).toBe(`[mcp_servers.weavi-space]\nurl = "${url}"\nhttp_headers = { "Authorization" = "Bearer t" }`);
@@ -48,8 +50,14 @@ describe("配置写法", () => {
     expect(JSON.parse(decodeURIComponent(v.slice("vscode:mcp/install?".length)))).toEqual({ name: "weavi-space", type: "http", url, headers: { Authorization: "Bearer t" } });
   });
   it("http 地址才加 --allow-http", () => {
-    expect(presetOf("claude_desktop")!.build(url, "t")).toContain("--allow-http");
-    expect(presetOf("claude_desktop")!.build("https://x.example/api/mcp", "t")).not.toContain("--allow-http");
+    expect(fileOf("claude_desktop")).toContain("--allow-http");
+    expect(presetOf("claude_desktop")!.methods.find((m) => m.lang === "json")!.build("https://x.example/api/mcp", "t")).not.toContain("--allow-http");
+  });
+  it("一键写入：从本系统下载脚本，令牌只作为本机命令行参数", () => {
+    for (const key of ["cursor", "windsurf", "antigravity", "claude_desktop", "codebuddy", "codex"]) {
+      const m = presetOf(key)!.methods.find((x) => x.lang === "bash")!;
+      expect(m.build(url, "t")).toBe(`curl -fsSL http://192.0.2.10:3100/api/agent-setup | node - ${key} ${url} t`);
+    }
   });
   it("系统地址只留协议、主机和端口", () => {
     expect(normalizeBaseUrl("http://192.0.2.10:3100/ai?x=1")).toBe("http://192.0.2.10:3100");

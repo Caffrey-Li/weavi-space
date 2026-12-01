@@ -26,9 +26,9 @@ export const ADMIN_ROLE = "admin";
 
 export const DEFAULT_ROLES: Omit<RoleRow, "id">[] = [
   { key: "admin", name: "系统管理员", description: "拥有全部功能与数据，不可修改", dataScope: "all", isSystem: true, sortOrder: 0 },
-  { key: "manager", name: "管理者", description: "企业（二级组织）负责人：管理本企业的账号、项目与发版", dataScope: "enterprise", isSystem: true, sortOrder: 1 },
-  { key: "member", name: "成员", description: "日常协作：处理需求、Bug 与文档", dataScope: "involved", isSystem: true, sortOrder: 2 },
-  { key: "guest", name: "访客", description: "只读查看参与的项目", dataScope: "involved", isSystem: true, sortOrder: 3 },
+  { key: "manager", name: "管理者", description: "企业（二级组织）负责人：管理本企业的账号、项目、研发流程与发版，能看保密、绝密文档", dataScope: "enterprise", isSystem: true, sortOrder: 1 },
+  { key: "member", name: "成员", description: "日常协作：处理需求、任务、评审、Bug 与文档，可接入本机 Agent", dataScope: "involved", isSystem: true, sortOrder: 2 },
+  { key: "guest", name: "访客", description: "只读查看参与的项目和进展总览", dataScope: "involved", isSystem: true, sortOrder: 3 },
 ];
 
 export const DEFAULT_POSITIONS: Omit<PositionRow, "id">[] = [

@@ -1,6 +1,8 @@
 import { reqCodeOf } from "@pm-collab/core/shared/codes";
 import { loadLeadershipData } from "@pm-collab/core/workbench/leadership-query";
 import { getSession } from "@/lib/auth";
+import { can } from "@/lib/permissions";
+import { notFound } from "next/navigation";
 import Link from "next/link";
 import { format, startOfMonth, startOfWeek, subMonths, subWeeks } from "date-fns";
 import { AlertTriangle, CalendarDays, Rocket, TrendingDown, TrendingUp } from "lucide-react";
@@ -26,6 +28,8 @@ export default async function LeadershipPage(props: { searchParams: Promise<{ ra
   const prevMonthFrom = subMonths(monthFrom, 1);
 
   const session = await getSession();
+  // 11-30：角色权限矩阵里的「查看进展总览」以前没有生效，关掉的角色现在看不到这一页
+  if (!session || !(await can(session, "leadership.view"))) notFound();
   const { allProjects, projectId, projects, onlineNow, onlinePrev, activeReqs, openBugs, newBugs, relNow, relPrev, overdue, blockers, unassigned, upcoming } = await loadLeadershipData(session, searchParams.project, { now, from, prevFrom, monthFrom, prevMonthFrom });
 
   // 项目进展：上线进度、进行/总、未关闭 Bug、下个版本、状态

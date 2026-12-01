@@ -224,6 +224,7 @@ export function Sidebar({
   counts = {},
   projects = [],
   canManageProducts = false,
+  canViewLeadership = true,
   productNav,
   systemName,
   systemLogo,
@@ -246,6 +247,7 @@ export function Sidebar({
   canCreate?: boolean;
   canCreateBug?: boolean;
   canManageProducts?: boolean;
+  canViewLeadership?: boolean;
   productNav?: ProductNavData;
   systemName?: string;
   systemLogo?: string;
@@ -335,7 +337,7 @@ export function Sidebar({
             { label: "看板", href: "/board", Icon: Columns3 },
             { label: "发版", href: "/releases", Icon: Rocket },
             { label: "Bug", href: "/bugs", Icon: Bug },
-            { label: "进展总览", href: "/leadership", Icon: ChartColumn },
+            ...(canViewLeadership ? [{ label: "进展总览", href: "/leadership", Icon: ChartColumn }] : []),
           ].map((it) => (
             <NavLink key={it.href} item={it} active={!inProject && isActive(pathname, it)} onNavigate={go} />
           ))}

@@ -11,7 +11,7 @@ import { listPositions } from "../shared/roles";
 
 export async function loadAppLayoutData(user: SessionUser) {
   const access = await getAccess(user);
-  const [allRequirements, myRequirements, myBugs, projects, canCreate, canCreateBug, canManageProducts] = await Promise.all([
+  const [allRequirements, myRequirements, myBugs, projects, canCreate, canCreateBug, canManageProducts, canViewLeadership] = await Promise.all([
     prisma.requirement.count({ where: { archivedAt: null, ...requirementWhere(access) } }),
     prisma.requirement.count({
       where: { archivedAt: null, status: { in: [...REQ_ACTIVE_STATUSES] }, assignees: { some: { userId: user.id } }, AND: [requirementWhere(access)] },
@@ -27,8 +27,9 @@ export async function loadAppLayoutData(user: SessionUser) {
     can(user, "requirements.create"),
     can(user, "bugs.edit"),
     can(user, "products.manage"),
+    can(user, "leadership.view"),
   ]);
   // 「产品」侧栏的数据直接由服务端给出（视图计数、产品列表、当前产品的切换卡），不用等浏览器请求
   const [productNav, system, roles, positions, flows] = await Promise.all([loadProductNav(user), getSystemSettings(), visibleRoles(user), listPositions(), clientFlows(user)]);
-  return { allRequirements, myRequirements, myBugs, projects, canCreate, canCreateBug, canManageProducts, productNav, system, roles, positions, hiddenStatuses: flows.base.hidden, flows };
+  return { allRequirements, myRequirements, myBugs, projects, canCreate, canCreateBug, canManageProducts, canViewLeadership, productNav, system, roles, positions, hiddenStatuses: flows.base.hidden, flows };
 }

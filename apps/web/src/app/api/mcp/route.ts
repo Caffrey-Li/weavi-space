@@ -22,14 +22,15 @@ const text = (data: unknown, isError = false) => ({ content: [{ type: "text", te
 async function handle(msg: Rpc, principal: ApiTokenPrincipal) {
   const user: SessionUser = principal.user;
   const tokenId = principal.tokenId;
+  // 11-30：除握手外的每次请求都刷新最近使用（测试中收到调用即算连通）
   if (msg.method === "initialize") await recordClient(tokenId, msg.params?.clientInfo).catch(() => undefined);
+  else if (!(msg.method === "tools/call" && msg.params?.name === TEST_TOOL)) await touchClient(tokenId).catch(() => undefined);
   if (msg.method === "initialize") return reply(msg.id, { result: { protocolVersion: String(msg.params?.protocolVersion || "2025-06-18"), capabilities: { tools: {} }, serverInfo: { name: "weavi-space", version: "1.0.0" }, instructions: "小围空间（Weavi Space）项目协同系统：查询和修改需求、Bug、发版、产品、文档，查看成员、组织、项目进展和周报，以及运行个人能力。权限与令牌所属账号一致，并受所在企业「数据开放」策略限制。" } });
   if (msg.method === "ping") return reply(msg.id, { result: {} });
   if (msg.method === "tools/list") return reply(msg.id, { result: { tools: TOOLS.map(({ name, description, inputSchema }) => ({ name, description, inputSchema })) } });
   if (msg.method === "tools/call") {
     const name = String(msg.params?.name || "");
     const args = (msg.params?.arguments || {}) as Record<string, unknown>;
-    await touchClient(tokenId).catch(() => undefined);
     if (name === TEST_TOOL) {
       const t = await passTest(tokenId, args.code, async () => {
         const r = await callTool(user, "list_projects", { pageSize: 1 });
