@@ -185,7 +185,7 @@ export async function parseDraft(session: SessionUser, input: { file?: FileIn | 
   if (input.url) {
     if (!isMeetingLink(input.url)) return result({ error: "请粘贴飞书妙记链接（…/minutes/…）或飞书文档链接（…/docx/…、…/wiki/…）" }, { status: 400 });
     try {
-      const r = await syncMeetingLink(input.url);
+      const r = await syncMeetingLink(input.url, session.id);
       if (!r.transcript) return result({ error: r.warning || "妙记没有文字记录" }, { status: 422 });
       text = r.transcript;
       sourceTitle = r.info?.title || "";
@@ -245,7 +245,7 @@ async function runStep(session: SessionUser, id: string, mode: "sync" | "transcr
     if (!isMeetingLink(m.url || "")) return setStatus(id, { status: "failed", error: "链接不对" });
     let r;
     try {
-      r = await syncMeetingLink(m.url || "");
+      r = await syncMeetingLink(m.url || "", session.id);
     } catch (e) {
       return setStatus(id, { status: "failed", error: `${(e as Error).message}。也可以在妙记里复制文字记录，在这里「粘贴文字」后让 AI 整理` });
     }

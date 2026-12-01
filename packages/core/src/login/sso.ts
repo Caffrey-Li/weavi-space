@@ -33,9 +33,9 @@ export function ssoRedirectUri(req: Request, kind: SsoKind) {
   return host ? `${proto}://${host}${path}` : new URL(path, req.url).toString();
 }
 
-export function authorizeUrl(kind: SsoKind, cfg: ProviderConfig, state: string, redirectUri: string) {
+export function authorizeUrl(kind: SsoKind, cfg: ProviderConfig, state: string, redirectUri: string, scope?: string) {
   if (kind === "feishu") {
-    return `https://accounts.feishu.cn/open-apis/authen/v1/authorize?${new URLSearchParams({ client_id: String(cfg.appId), response_type: "code", redirect_uri: redirectUri, state })}`;
+    return `https://accounts.feishu.cn/open-apis/authen/v1/authorize?${new URLSearchParams({ client_id: String(cfg.appId), response_type: "code", redirect_uri: redirectUri, state, ...(scope ? { scope } : {}) })}`;
   }
   if (kind === "wecom") {
     return `https://login.work.weixin.qq.com/wwlogin/sso/login?${new URLSearchParams({ login_type: "CorpApp", appid: String(cfg.corpId), agentid: String(cfg.agentId), redirect_uri: redirectUri, state })}`;

@@ -114,6 +114,8 @@ model User {
   @@index([workspaceId])
   @@index([orgId])
   @@map("users")
+  /// 12-01 本人飞书授权（读妙记用）
+  feishuToken FeishuUserToken?
 }
 
 /// 登录会话：Cookie 里只放随机令牌，这里只存它的 SHA-256；停用账号、改密、改角色、登出时写 revokedAt
@@ -2025,4 +2027,21 @@ model MeetingNote {
   @@index([projectId])
   @@index([requirementId])
   @@map("meeting_notes")
+}
+
+/// 12-01 本人的飞书授权（用户身份，读妙记用）：令牌加密存储，过期前用 refresh_token 续期
+model FeishuUserToken {
+  userId           String    @id
+  openId           String    @default("")
+  accessTokenEnc   String
+  accessExpiresAt  DateTime
+  refreshTokenEnc  String?
+  refreshExpiresAt DateTime?
+  scope            String    @default("")
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("feishu_user_tokens")
 }

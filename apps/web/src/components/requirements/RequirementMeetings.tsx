@@ -16,6 +16,19 @@ import { MEETING_SOURCE_LABEL, MEETING_STATUS_LABEL, fmtDuration, type MeetingAn
 const AUDIO_ACCEPT = "audio/*,.m4a,.mp3,.wav,.aac,.ogg,.webm,.flac,.amr";
 const DOC_ACCEPT = ".docx,.txt,.md,.csv";
 const MINUTES_OK = /^https:\/\/[^/]+\/(minutes|docx|wiki)\/[A-Za-z0-9]{8,}/;
+/** 12-01 应用读不到妙记时：让本人授权飞书（用户身份）再读 */
+const needAuth = (msg?: string | null) => Boolean(msg && msg.includes("授权飞书"));
+function authHref(newTab: boolean) {
+  const here = typeof window === "undefined" ? "/" : `${window.location.pathname}${window.location.search.replace(/[?&]feishu_auth=[^&]*/, "")}`;
+  return `/api/auth/sso/feishu?purpose=minutes&from=${encodeURIComponent(newTab ? `${here}${here.includes("?") ? "&" : "?"}feishu_auth_tab=1` : here)}`;
+}
+function AuthButton({ newTab }: { newTab?: boolean }) {
+  return (
+    <a className="rqm-auth" href={authHref(Boolean(newTab))} target={newTab ? "_blank" : undefined} rel="noreferrer">
+      授权飞书
+    </a>
+  );
+}
 const isAudio = (f: File) => f.type.startsWith("audio/") || /\.(mp3|m4a|wav|aac|ogg|webm|flac|amr|mp4|mpeg|mpga)$/i.test(f.name);
 
 type DraftItem = { key: string; source: "audio" | "doc" | "minutes"; file?: File; url?: string; title: string; state: "parsing" | "done" | "error"; text?: string; msg?: string };
@@ -218,6 +231,12 @@ export const RequirementMeetingsDraft = forwardRef<MeetingsDraftHandle, { onFill
         .map((x) => (
           <p key={x.key} className="rqm-err">
             「{x.title || MEETING_SOURCE_LABEL[x.source]}」{x.source === "minutes" ? "没读到文字，创建后仍会关联，可在详情里重新同步" : "没解析成功，创建后文件仍会保存"}：{x.msg}
+            {needAuth(x.msg) ? (
+              <>
+                {" "}
+                <AuthButton newTab />（授权完回到这里点「失败 · 重试」）
+              </>
+            ) : null}
           </p>
         ))}
       {minutes ? (
@@ -252,6 +271,24 @@ export function RequirementMeetings({ requirementId, canEdit }: { requirementId:
   useEffect(() => {
     void load();
   }, [load]);
+  // 授权飞书回来：自动重新同步因为没权限失败的妙记
+  const authDone = useRef(false);
+  useEffect(() => {
+    if (!items || authDone.current) return;
+    const sp = new URLSearchParams(window.location.search);
+    const r = sp.get("feishu_auth");
+    if (!r) return;
+    authDone.current = true;
+    sp.delete("feishu_auth");
+    window.history.replaceState(null, "", `${window.location.pathname}${sp.toString() ? `?${sp}` : ""}`);
+    if (r !== "ok") {
+      toast.error(r === "denied" ? "已取消飞书授权" : "飞书授权没有成功，请重试；如果一直失败，请管理员确认飞书应用已开通妙记的用户身份权限和 offline_access");
+      return;
+    }
+    const todo = items.filter((x) => x.source === "minutes" && x.status === "failed" && needAuth(x.error));
+    toast.success(todo.length ? "已授权飞书，正在用你的账号重新同步妙记" : "已授权飞书，之后关联的妙记会用你的账号读取");
+    void Promise.all(todo.map((x) => fetch(`/api/meetings/${x.id}/rerun`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ step: "sync" }) }))).then(() => load());
+  }, [items, load, toast]);
   const running = items?.some((x) => RUNNING.includes(x.status));
   useEffect(() => {
     if (!running) return;
@@ -495,7 +532,15 @@ function MeetingItem({ m, open, onToggle, onChanged, onPaste }: { m: Note; open:
                 ) : null}
               </div>
             ) : (
-              <p className="rqm-empty">{running ? (m.status === "analyzing" ? "AI 正在整理…" : m.source === "minutes" ? "正在从飞书同步文字记录…" : "正在转成文字，长录音可能要几分钟…") : m.status === "failed" ? m.error : "还没有整理结果。"}</p>
+              <p className="rqm-empty">
+                {running ? (m.status === "analyzing" ? "AI 正在整理…" : m.source === "minutes" ? "正在从飞书同步文字记录…" : "正在转成文字，长录音可能要几分钟…") : m.status === "failed" ? m.error : "还没有整理结果。"}
+                {!running && m.status === "failed" && needAuth(m.error) && m.canEdit ? (
+                  <>
+                    {" "}
+                    <AuthButton />
+                  </>
+                ) : null}
+              </p>
             )
           ) : m.transcript ? (
             <div className="rqm-text">

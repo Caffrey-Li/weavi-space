@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
-import { startSession } from "@/lib/auth";
+import { getSession, startSession } from "@/lib/auth";
+import { saveFeishuUserAuth } from "@pm-collab/core/meetings/feishu-user-token";
 import { clientIp, hitIp } from "@/lib/rate-limit";
 import { securityLog } from "@/lib/security-log";
 import { SSO_KINDS, providerConfig, type SsoKind } from "@pm-collab/core/login/providers";
@@ -18,7 +19,7 @@ export async function GET(req: Request, props: { params: Promise<{ kind: string 
   const jar = await cookies();
   const raw = jar.get(SSO_COOKIE)?.value;
   jar.delete(SSO_COOKIE);
-  let st: { state: string; kind: string; scope: string; org: string; from: string; link: string } | null = null;
+  let st: { state: string; kind: string; scope: string; org: string; from: string; link: string; purpose?: string } | null = null;
   try {
     st = raw ? JSON.parse(Buffer.from(raw, "base64url").toString("utf8")) : null;
   } catch {
@@ -31,6 +32,25 @@ export async function GET(req: Request, props: { params: Promise<{ kind: string 
     return fail("state");
   }
   const code = url.searchParams.get("code") || url.searchParams.get("authCode");
+  // 12-01 授权读取本人的飞书妙记：存令牌给当前登录人，回到原页面
+  if (st.purpose === "minutes") {
+    const back = (r: string) => {
+      const to = new URL(st!.from || "/", req.url);
+      to.searchParams.set("feishu_auth", r);
+      return NextResponse.redirect(to);
+    };
+    const me = await getSession();
+    if (!me) return NextResponse.redirect(new URL("/login", req.url));
+    if (!code) return back("denied");
+    try {
+      await saveFeishuUserAuth(me.id, code, ssoRedirectUri(req, "feishu"));
+      await securityLog("feishu_minutes_auth", me.email, ip, me.id);
+      return back("ok");
+    } catch (e) {
+      console.error("feishu minutes auth failed", e);
+      return back("failed");
+    }
+  }
   if (!code) return fail("denied");
   const p = await providerConfig(st.scope, kind as SsoKind);
   if (!p?.enabled) return fail("unconfigured");

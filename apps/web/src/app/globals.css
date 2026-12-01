@@ -6911,3 +6911,5 @@ button.nv-nav-item { width: 100%; text-align: left; }
 .doc-read .doc-toc li a[aria-current="true"] { border-left-color: var(--doc-link); color: var(--doc-link); font-weight: 500; }
 .doc-read .doc-related { margin-top: 48px; padding-top: 24px; border-top: 1px solid var(--doc-line-soft); }
 .doc-read > .nv-flow-docbar { border-bottom: 1px solid var(--doc-line-soft); background: var(--doc-fill); color: var(--doc-text-2); }
+.rqm-auth { display: inline-flex; align-items: center; height: 24px; margin-left: 4px; padding: 0 10px; border-radius: var(--nv-radius-sm); background: var(--nv-accent); color: var(--nv-text-on-accent); font-size: var(--nv-type-caption-size); font-weight: 500; }
+.rqm-auth:hover { filter: brightness(1.05); }

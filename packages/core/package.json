@@ -8,6 +8,7 @@
     "./meetings/shared": "./src/meetings/shared.ts",
     "./meetings/asr": "./src/meetings/asr.ts",
     "./meetings/feishu-minutes": "./src/meetings/feishu-minutes.ts",
+    "./meetings/feishu-user-token": "./src/meetings/feishu-user-token.ts",
     "./flow/service": "./src/flow/service.ts",
     "./shared/flow-config-shared": "./src/shared/flow-config-shared.ts",
     "./agent-connect/service": "./src/agent-connect/service.ts",
