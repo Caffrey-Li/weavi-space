@@ -27,7 +27,9 @@ async function handle(msg: Rpc, principal: ApiTokenPrincipal) {
   else if (!(msg.method === "tools/call" && msg.params?.name === TEST_TOOL)) await touchClient(tokenId).catch(() => undefined);
   if (msg.method === "initialize") return reply(msg.id, { result: { protocolVersion: String(msg.params?.protocolVersion || "2025-06-18"), capabilities: { tools: {} }, serverInfo: { name: "weavi-space", version: "1.0.0" }, instructions: "小围空间（Weavi Space）项目协同系统：查询和修改需求、Bug、发版、产品、文档，查看成员、组织、项目进展和周报，以及运行个人能力。权限与令牌所属账号一致，并受所在企业「数据开放」策略限制。" } });
   if (msg.method === "ping") return reply(msg.id, { result: {} });
-  if (msg.method === "tools/list") return reply(msg.id, { result: { tools: TOOLS.map(({ name, description, inputSchema }) => ({ name, description, inputSchema })) } });
+const INTERNAL_ONLY_TOOLS = new Set(["update_plan", "delegate_research"]);
+
+  if (msg.method === "tools/list") return reply(msg.id, { result: { tools: TOOLS.filter((t) => !INTERNAL_ONLY_TOOLS.has(t.name)).map(({ name, description, inputSchema }) => ({ name, description, inputSchema })) } });
   if (msg.method === "tools/call") {
     const name = String(msg.params?.name || "");
     const args = (msg.params?.arguments || {}) as Record<string, unknown>;
@@ -39,6 +41,8 @@ async function handle(msg: Rpc, principal: ApiTokenPrincipal) {
       });
       return reply(msg.id, { result: text(t.message, !t.ok) });
     }
+    // 12-01：只在小围动手任务内部用的工具，外部 MCP 调用一律当作不存在（不只是从 tools/list 里藏起来）
+    if (INTERNAL_ONLY_TOOLS.has(name)) return reply(msg.id, { error: { code: -32602, message: `没有这个工具：${name}` } });
     const r = await callTool(user, name, args);
     // T34：调用记录（只记工具名和结果）
     await logApiAccess({ enterpriseId: principal.enterpriseId, userId: user.id, tokenId, channel: "mcp", action: name.slice(0, 80) || "(空)", status: !r ? 404 : r.ok ? 200 : 400 });

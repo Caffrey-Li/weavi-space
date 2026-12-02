@@ -6,8 +6,10 @@ import { availableModels } from "@pm-collab/core/ai/credentials";
 import { startSkillDoc } from "@pm-collab/core/skills/doc-gen";
 import { currentAgentContext } from "@pm-collab/core/agent/context";
 import { normalizePlan } from "@pm-collab/core/agent/context-manager";
-import { agentDocStep, finishDocStep } from "@pm-collab/core/agent/loop";
+import { emitTaskUpdate } from "@pm-collab/core/agent/events";
+import { agentDocStep, finishDocStep, getAgentDeps } from "@pm-collab/core/agent/loop";
 import { getMemoryForTool, saveMemoryForTool, searchMemoriesForTool } from "@pm-collab/core/agent/memory";
+import { runResearchSubagent } from "@pm-collab/core/agent/subagent";
 import { prisma } from "@/lib/prisma";
 import { finishLocalRun, getLocalRun, listLocalRuns, reportLocalResult } from "@pm-collab/core/delivery/service";
 import { v1Read, v1Write } from "@/lib/open-api-v1";
@@ -62,8 +64,26 @@ export async function callTool(user: SessionUser, name: string, args: Record<str
     if (name === "search_memory") return await searchMemoriesForTool(user, args);
     if (name === "get_memory") return await getMemoryForTool(user, String(args.id || ""));
     if (name === "save_memory") {
+      // 外部 MCP 令牌需具备至少一项写权限 scope，避免只读令牌污染小围长期记忆
+      if (user.apiTokenScopes && !user.apiTokenScopes.some((s) => /\.(create|update|edit)$/.test(s))) {
+        return { ok: false, data: { error: "当前令牌只有只读权限，不能写入小围记忆" } };
+      }
       const ctx = currentAgentContext();
       return await saveMemoryForTool(user, args, ctx?.taskId);
+    }
+    if (name === "update_doc_page") {
+      // 12-01：需求交付 / 文档页的动手模式改文档。外部 MCP 令牌要有「编辑文档」权限；权限、乐观锁、正文清洗都走文档发布同一套
+      if (user.apiTokenScopes && !user.apiTokenScopes.includes("docs.edit")) return { ok: false, data: { error: "当前令牌没有「编辑文档」权限" } };
+      const pageId = String(args.id || "").trim();
+      const bodyHtml = typeof args.bodyHtml === "string" ? args.bodyHtml : "";
+      if (!pageId || !bodyHtml.trim()) return { ok: false, data: { error: "请提供文档 id 和修改后的完整正文" } };
+      if (bodyHtml.length > 2_000_000) return { ok: false, data: { error: "正文太长（上限 200 万字符）" } };
+      const { POST: publishPage } = await import("@pm-collab/core/docs/page-publish");
+      const title = typeof args.title === "string" && args.title.trim() ? args.title.trim().slice(0, 200) : undefined;
+      const r = await publishPage(user, { id: pageId }, { url: "", body: { ...(title ? { title } : {}), body: bodyHtml } });
+      if (!r || r instanceof Response) return { ok: false, data: { error: "修改失败" } };
+      const status = r.init?.status ?? 200;
+      return { ok: status < 400, data: r.body };
     }
     if (name === "update_plan") {
       const ctx = currentAgentContext();
@@ -71,7 +91,19 @@ export async function callTool(user: SessionUser, name: string, args: Record<str
       const plan = normalizePlan(args);
       if (!plan) return { ok: false, data: { error: "请提供至少一条有效的步骤（items: [{ title, status }]）" } };
       await prisma.agentTask.update({ where: { id: ctx.taskId }, data: { plan: plan as unknown as object } });
-      return { ok: true, data: { plan, total: plan.items.length, done: plan.items.filter((i) => i.status === "done").length } };
+      emitTaskUpdate(ctx.taskId);
+      return { ok: true, data: { plan, total: plan.items.length, done: plan.items.filter((i: { status: string }) => i.status === "done").length } };
+    }
+    if (name === "delegate_research") {
+      const d = getAgentDeps();
+      if (!d) return { ok: false, data: { error: "Agent 未初始化" } };
+      return await runResearchSubagent({
+        user,
+        goal: String(args.goal || ""),
+        focus: args.focus ? String(args.focus) : undefined,
+        tools: d.tools,
+        exec: d.exec,
+      });
     }
     // 11-26：AI 对话（动手模式）里生成文档时，先建文档、正文实时写进文档（和需求交付生成 PRD 一致），对话里只给链接和待确认问题；
     // 没给空间就用对话关联的项目。MCP 外部调用没有这个上下文，仍同步返回全文。

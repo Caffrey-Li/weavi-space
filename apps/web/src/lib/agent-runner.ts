@@ -1,3 +1,4 @@
+import type { SessionUser } from "@pm-collab/core/auth";
 import { registerAgentDeps, resumeAfterRestart, toolLevel, type AgentTool } from "@pm-collab/core/agent/loop";
 import { TOOLS } from "@/mcp/tools";
 import { callTool } from "@/mcp/dispatch";
@@ -39,6 +40,7 @@ const LABEL: Record<string, string> = {
   get_project_progress: "查看项目进展",
   list_reports: "查询项目周报",
   get_doc_page: "读取文档",
+  update_doc_page: "修改文档",
   get_skill_file: "读取内置能力说明",
   list_skills: "查看个人能力",
   run_skill: "执行个人能力",
@@ -46,6 +48,7 @@ const LABEL: Record<string, string> = {
   get_memory: "读取记忆详情",
   save_memory: "保存小围记忆",
   update_plan: "更新任务计划",
+  delegate_research: "子代理深度调研",
 };
 
 export const AGENT_TOOLS: AgentTool[] = TOOLS.filter((t) => !t.name.startsWith("delivery_") && t.name !== "weavi_connection_test").map((t) => ({
@@ -106,7 +109,7 @@ export function ensureAgent() {
   registered = true;
   registerAgentDeps({
     tools: AGENT_TOOLS,
-    exec: async (user, name, args) => (await callTool(user, name, args)) ?? { ok: false, data: { error: `没有这个工具：${name}` } },
+    exec: async (user: SessionUser, name: string, args: Record<string, unknown>) => (await callTool(user, name, args)) ?? { ok: false, data: { error: `没有这个工具：${name}` } },
     onWaiting: notifyWaiting,
     onFinished: notifyFinished,
   });

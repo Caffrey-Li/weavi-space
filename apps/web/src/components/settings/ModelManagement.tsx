@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Modal, ModalCancelButton } from "@/components/ui/Modal";
 import { useConfirm } from "@/components/ui/Confirm";
 import { useToast } from "@/components/ui/Toast";
+import { StrengthTags, StrengthsToggle } from "@/components/ai/ModelStrengths";
 
 type ModelTest = { ok: boolean; at: string; ttftMs: number | null; totalMs: number; tokensPerSec: number | null; thinking: boolean; reply: string; error: string | null };
 type Cred = { id: string; ownerType: string; provider: string; providerLabel: string; name: string; baseUrl: string; keyMasked: string; needsKey?: boolean; models: string[]; enabled: boolean; testResults?: Record<string, ModelTest>; remoteModels?: string[] };
@@ -234,6 +235,7 @@ export function ModelManagement({ initial, scope = "personal" }: { initial: Data
                     <div key={m} className={`nv-mtest-row${t && testing !== c.id ? (t.ok ? " is-ok" : " is-bad") : ""}`} role="row">
                       <span role="cell" className="nv-mtest-name" title={m}>
                         {m}
+                        <StrengthTags model={m} />
                       </span>
                       <span role="cell" className="nv-mtest-state">
                         <i aria-hidden="true" />
@@ -295,6 +297,7 @@ export function ModelManagement({ initial, scope = "personal" }: { initial: Data
 
   return (
     <div className="nv-set">
+      <StrengthsToggle />
       {scope === "personal" ? (
         <section className="nv-set-section" aria-label="我的模型">
           {list(data.personal, "user")}
@@ -447,6 +450,7 @@ export function ModelManagement({ initial, scope = "personal" }: { initial: Data
                   <label key={m} title={m}>
                     <input type="checkbox" checked={chosen.includes(m)} onChange={(e) => setChosen(e.target.checked ? [...chosen, m] : chosen.filter((x) => x !== m))} />
                     <span>{m}</span>
+                    <StrengthTags model={m} compact />
                   </label>
                 ))}
               </div>

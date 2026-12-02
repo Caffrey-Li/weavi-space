@@ -61,19 +61,131 @@ function base(c: Cred) {
   return checkBaseUrl((c.baseUrl || meta?.baseUrl || "").replace(/\/+$/, ""));
 }
 
-async function call(url: string, init: RequestInit, timeoutMs = 60_000) {
-  const ctrl = new AbortController();
-  const t = setTimeout(() => ctrl.abort(), timeoutMs);
-  try {
-    const res = await fetch(url, { ...init, signal: ctrl.signal, cache: "no-store" });
-    const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
-    if (!res.ok) {
-      const err = (data.error as { message?: string } | undefined)?.message || (data.message as string) || `HTTP ${res.status}`;
-      throw new Error(String(err).slice(0, 200));
+const RETRYABLE_STATUS = new Set([429, 502, 503, 529]);
+
+/**
+ * 12-01：模型接口报错翻译成用户看得懂的话，后面括号里保留厂商原文（排查用，也给 isMaxTokensError 等按原文判断）。
+ */
+export function modelHttpError(status: number, raw: string) {
+  const detail = String(raw || "").replace(/\s+/g, " ").trim().slice(0, 200);
+  const tail = detail && detail !== `HTTP ${status}` ? `（模型返回：${detail}）` : `（HTTP ${status}）`;
+  const head =
+    status === 401
+      ? "模型 API Key 无效或已过期，请到「设置 · 我的模型」更换 Key"
+      : status === 403
+        ? "这个 API Key 没有调用该模型的权限，请检查模型名或在厂商控制台开通"
+        : status === 402 || /insufficient|balance|余额|quota|欠费|billing/i.test(detail)
+          ? "模型账户余额或额度不足，请到厂商控制台充值后重试"
+          : status === 404
+            ? "找不到这个模型或接口地址不对，请检查模型名和接口地址"
+            : status === 429
+              ? "模型调用太频繁或额度已用完，请稍等一会儿再试"
+              : status === 400 || status === 422
+                ? "模型拒绝了这次请求（参数不被支持或内容过长）"
+                : status === 408 || status === 504
+                  ? "模型服务响应超时，请稍后重试"
+                  : status >= 500
+                    ? "模型服务暂时不可用，请稍后重试或换个模型"
+                    : "模型调用失败";
+  return new Error(`${head}${tail}`);
+}
+
+/** 网络层错误（连不上、DNS 解析失败、连接被重置）翻译成提示 */
+export function modelNetworkError(e: unknown) {
+  const code = String((e as { cause?: { code?: string } })?.cause?.code || (e as { code?: string })?.code || "");
+  const head =
+    code === "ENOTFOUND" || code === "EAI_AGAIN"
+      ? "找不到模型服务的地址，请检查接口地址是否写对、服务器能否访问外网"
+      : code === "ECONNREFUSED"
+        ? "模型服务拒绝连接，请检查接口地址和端口"
+        : code === "ECONNRESET" || code === "UND_ERR_SOCKET"
+          ? "和模型服务的连接中途断开，请重试"
+          : /CERT|SSL|TLS/i.test(code)
+            ? "模型服务的 HTTPS 证书校验失败，请检查接口地址"
+            : "连不上模型服务，请检查网络和接口地址";
+  return new Error(`${head}${code ? `（${code}）` : ""}`);
+}
+
+/**
+ * 12-01 防重复计费：只有确定请求没到达模型（连接都没建立）时才自动重试；
+ * 连接中途断开（ECONNRESET 等）可能已经被模型处理并计费，不重试，直接告诉用户。
+ */
+function connectNeverMade(e: unknown) {
+  if (!(e instanceof TypeError)) return false;
+  const code = String((e as { cause?: { code?: string } }).cause?.code || "");
+  return ["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN", "UND_ERR_CONNECT_TIMEOUT", "ENETUNREACH", "EHOSTUNREACH"].includes(code);
+}
+
+export function isAbortError(e: unknown): boolean {
+  return Boolean(e && typeof e === "object" && ((e as { name?: string }).name === "AbortError" || (e as { code?: string }).code === "ABORT_ERR"));
+}
+
+function sleepAbortable(ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) return Promise.reject(Object.assign(new Error("已停止"), { name: "AbortError" }));
+  return new Promise((resolve, reject) => {
+    const t = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(t);
+      reject(Object.assign(new Error("已停止"), { name: "AbortError" }));
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
+function retryDelayMs(attempt: number, retryAfterHeader: string | null): number {
+  if (retryAfterHeader) {
+    const sec = Number(retryAfterHeader);
+    if (Number.isFinite(sec) && sec > 0) return Math.min(8000, Math.round(sec * 1000));
+  }
+  return Math.min(8000, 1000 * 2 ** attempt + Math.floor(Math.random() * 300));
+}
+
+async function call(url: string, init: RequestInit, timeoutMs = 60_000, opts?: { signal?: AbortSignal; retries?: number }) {
+  const maxRetries = Math.max(0, opts?.retries ?? 0);
+  const extSignal = opts?.signal;
+  for (let attempt = 0; ; attempt++) {
+    if (extSignal?.aborted) throw Object.assign(new Error("已停止"), { name: "AbortError" });
+    const ctrl = new AbortController();
+    let timedOut = false;
+    const onExtAbort = () => ctrl.abort(extSignal?.reason);
+    extSignal?.addEventListener("abort", onExtAbort, { once: true });
+    const t = setTimeout(() => {
+      timedOut = true;
+      ctrl.abort();
+    }, timeoutMs);
+    try {
+      const res = await fetch(url, { ...init, signal: ctrl.signal, cache: "no-store" });
+      const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+      if (!res.ok) {
+        if (RETRYABLE_STATUS.has(res.status) && attempt < maxRetries && !extSignal?.aborted) {
+          clearTimeout(t);
+          extSignal?.removeEventListener("abort", onExtAbort);
+          await sleepAbortable(retryDelayMs(attempt, res.headers.get("retry-after")), extSignal);
+          continue;
+        }
+        const err = (data.error as { message?: string } | undefined)?.message || (data.message as string) || `HTTP ${res.status}`;
+        throw modelHttpError(res.status, String(err));
+      }
+      return data;
+    } catch (e) {
+      if (extSignal?.aborted) throw Object.assign(new Error("已停止"), { name: "AbortError" });
+      if (timedOut) throw new Error(`模型响应超时（${Math.round(timeoutMs / 1000)} 秒）`);
+      // 连接都没建立的网络异常才按指数退避重试（防重复计费）
+      if (attempt < maxRetries && connectNeverMade(e)) {
+        clearTimeout(t);
+        extSignal?.removeEventListener("abort", onExtAbort);
+        await sleepAbortable(retryDelayMs(attempt, null), extSignal);
+        continue;
+      }
+      if (e instanceof TypeError) throw modelNetworkError(e);
+      throw e;
+    } finally {
+      clearTimeout(t);
+      extSignal?.removeEventListener("abort", onExtAbort);
     }
-    return data;
-  } finally {
-    clearTimeout(t);
   }
 }
 
@@ -91,24 +203,34 @@ export async function listRemoteModels(c: Cred): Promise<string[]> {
 }
 
 /** 对话（不流式） */
-export async function chatOnce(c: Cred, model: string, system: string, messages: ChatMessage[], maxTokens = 2000): Promise<ChatResult> {
+export async function chatOnce(c: Cred, model: string, system: string, messages: ChatMessage[], maxTokens = 2000, signal?: AbortSignal): Promise<ChatResult> {
   const meta = providerMeta(c.provider);
   if (!meta) throw new Error("不支持的厂商");
   if (meta.kind === "anthropic") {
-    const d = await call(`${base(c)}/messages`, {
-      method: "POST",
-      headers: { "x-api-key": c.apiKey, "anthropic-version": "2023-06-01", "content-type": "application/json" },
-      body: JSON.stringify({ model, max_tokens: maxTokens, system, messages }),
-    });
+    const d = await call(
+      `${base(c)}/messages`,
+      {
+        method: "POST",
+        headers: { "x-api-key": c.apiKey, "anthropic-version": "2023-06-01", "content-type": "application/json" },
+        body: JSON.stringify({ model, max_tokens: maxTokens, system, messages }),
+      },
+      60_000,
+      { signal, retries: 2 },
+    );
     const text = ((d.content as { type: string; text?: string }[]) || []).filter((b) => b.type === "text").map((b) => b.text).join("");
     const u = (d.usage || {}) as { input_tokens?: number; output_tokens?: number };
     return { text, inputTokens: u.input_tokens || 0, outputTokens: u.output_tokens || 0 };
   }
-  const d = await call(`${base(c)}/chat/completions`, {
-    method: "POST",
-    headers: { Authorization: `Bearer ${c.apiKey}`, "content-type": "application/json" },
-    body: JSON.stringify({ model, max_tokens: maxTokens, messages: [{ role: "system", content: system }, ...messages] }),
-  });
+  const d = await call(
+    `${base(c)}/chat/completions`,
+    {
+      method: "POST",
+      headers: { Authorization: `Bearer ${c.apiKey}`, "content-type": "application/json" },
+      body: JSON.stringify({ model, max_tokens: maxTokens, messages: [{ role: "system", content: system }, ...messages] }),
+    },
+    60_000,
+    { signal, retries: 2 },
+  );
   const choice = ((d.choices as { message?: { content?: string; reasoning_content?: string } }[]) || [])[0];
   const u = (d.usage || {}) as { prompt_tokens?: number; completion_tokens?: number };
   // 推理模型可能把额度全用在思考上，正文是空的：说清楚原因，而不是返回空白
@@ -170,8 +292,8 @@ export function toAnthropicMessages(msgs: AgentMsg[]) {
   return out;
 }
 
-/** 带工具的一轮对话（不流式）：返回文字和要调用的工具 */
-export async function chatWithTools(c: Cred, model: string, system: string, messages: AgentMsg[], tools: ToolSpec[], maxTokens = 2000): Promise<ToolChatResult> {
+/** 带工具的一轮对话（不流式）：返回文字和要调用的工具；支持 429/5xx 指数退避重试与外部 AbortSignal 即时中止 */
+export async function chatWithTools(c: Cred, model: string, system: string, messages: AgentMsg[], tools: ToolSpec[], maxTokens = 2000, signal?: AbortSignal): Promise<ToolChatResult> {
   const meta = providerMeta(c.provider);
   if (!meta) throw new Error("不支持的厂商");
   if (meta.kind === "anthropic") {
@@ -204,6 +326,7 @@ export async function chatWithTools(c: Cred, model: string, system: string, mess
         }),
       },
       90_000,
+      { signal, retries: 2 },
     );
     const blocks = (d.content as { type: string; text?: string; id?: string; name?: string; input?: unknown }[]) || [];
     const u = (d.usage || {}) as { input_tokens?: number; output_tokens?: number; cache_creation_input_tokens?: number; cache_read_input_tokens?: number };
@@ -223,6 +346,7 @@ export async function chatWithTools(c: Cred, model: string, system: string, mess
       body: JSON.stringify({ model, max_tokens: maxTokens, messages: toOpenAiMessages(system, messages), tools: tools.map((t) => ({ type: "function", function: t })), tool_choice: "auto" }),
     },
     90_000,
+    { signal, retries: 2 },
   );
   const choice0 = ((d.choices as { finish_reason?: string; message?: { content?: string | null; tool_calls?: { id?: string; function?: { name?: string; arguments?: string } }[] } }[]) || [])[0] || {};
   const msg = choice0.message || {};
@@ -348,7 +472,7 @@ export async function chatStream(
     if (!res.ok) {
       const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
       const err = (data.error as { message?: string } | undefined)?.message || (data.message as string) || `HTTP ${res.status}`;
-      throw new Error(String(err).slice(0, 200));
+      throw modelHttpError(res.status, String(err));
     }
     const type = res.headers.get("content-type") || "";
     if (!type.includes("event-stream") || !res.body) {
@@ -403,6 +527,7 @@ export async function chatStream(
   } catch (e) {
     const reason = ctrl.signal.aborted ? ctrl.signal.reason : null;
     if (reason instanceof Error) throw reason;
+    if (e instanceof TypeError) throw modelNetworkError(e);
     throw e;
   } finally {
     clearTimeout(idleTimer);

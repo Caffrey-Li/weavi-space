@@ -8,6 +8,7 @@ import { Markdown } from "./Markdown";
 import { XiaoweiAvatar } from "./XiaoweiAvatar";
 import type { AgentTaskView } from "./AgentRun";
 import { AI_CHATS_CHANGED } from "./AiNav";
+import { AgentModeChip, AgentRuns, netMsg, useDeliveryAgent, useDlAgentMode } from "@/components/docs/delivery/DeliveryAgent";
 
 type Option = { credentialId: string; model: string; label: string; disabled: boolean };
 type Msg = { id: string; role: "user" | "assistant"; content: string; error?: boolean };
@@ -26,6 +27,8 @@ function suggestionsFor(pathname: string, projectName?: string): string[] {
   if (/\/requirements/.test(pathname)) return [`总结${p}本周需求变化`, "哪些需求已经逾期？"];
   if (/\/bugs/.test(pathname)) return ["本周新增了哪些 Bug？", "哪些严重 Bug 还没人处理？"];
   if (/\/releases/.test(pathname)) return ["下一次发版还有哪些风险？", "最近一次发版修复了什么？"];
+  if (/^\/docs\/[^/]+\/pages\/[^/]+\/edit/.test(pathname)) return ["这篇文档还缺什么？", "帮我把开头改得更清楚", "总结成 3 条要点"];
+  if (/^\/docs\/[^/]+\/pages\//.test(pathname)) return ["总结这篇文档的要点", "这篇文档有哪些没说清楚的地方？"];
   if (/^\/docs/.test(pathname)) return ["帮我总结这个空间最近更新的文档", "哪些需求还缺需求文档？"];
   return ["总结本周进展", "谁在等我评审？", "查一下发版计划", "帮我拆分需求"];
 }
@@ -63,7 +66,18 @@ export function XiaoweiPanel({
   const [resolving, setResolving] = useState<string | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
-  const scopeKey = project?.id || "workspace";
+  // 12-01：在文档页 / 文档编辑页打开时，关联当前文档（普通问答带上正文，动手模式带上页面 id）
+  const docMatch = pathname.match(/^\/docs\/([^/]+)\/pages\/([^/]+)(\/edit)?/);
+  const docSpace = docMatch?.[1] && docMatch[1] !== "home" ? docMatch[1] : null;
+  const docPageId = docSpace ? docMatch![2] : null;
+  const editing = Boolean(docMatch?.[3]);
+  const scopeProject = project?.id || docSpace;
+  const scopeKey = `${scopeProject || "workspace"}:${docPageId || ""}`;
+  const [agentOn, setAgentOn] = useDlAgentMode();
+  const agentCtx = docPageId
+    ? `【当前位置】用户${editing ? "正在编辑" : "正在看"}文档（id：${docPageId}）。${editing ? "用户正在编辑器里改这篇文档，可能有还没发布的草稿：不要用 update_doc_page 直接发布，把建议的修改写在回复里，由用户自己粘贴到编辑器。" : "要改这篇文档时，先用 get_doc_page 读全文，再用 update_doc_page 提交修改后的完整正文。"}`
+    : "";
+  const agent = useDeliveryAgent({ projectId: scopeProject || "", context: agentCtx, onDone: () => router.refresh() });
 
   // 换了项目就开新对话（范围不同）
   useEffect(() => {
@@ -143,6 +157,15 @@ export function XiaoweiPanel({
       setInput("");
       return;
     }
+    if (agentOn) {
+      if (!scopeProject) {
+        setMessages((m) => [...m, { id: `e-${Date.now()}`, role: "assistant", content: "动手模式需要在项目或文档空间里使用：先进入一个项目或文档，再交代任务。", error: true }]);
+        return;
+      }
+      setInput("");
+      if (!(await agent.start(q, model.credentialId, model.model))) setInput(q);
+      return;
+    }
     setInput("");
     setMessages((m) => [...m, { id: `u-${Date.now()}`, role: "user", content: q }]);
     setBusy(true);
@@ -153,19 +176,20 @@ export function XiaoweiPanel({
         body: JSON.stringify({
           conversationId: chatId || undefined,
           message: q,
-          scope: project ? "project" : "workspace",
-          projectId: project?.id,
+          scope: scopeProject ? "project" : "workspace",
+          projectId: scopeProject || undefined,
+          pageId: docPageId || undefined,
           credentialId: model.credentialId,
           model: model.model,
         }),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || "暂时无法回答");
+      if (!res.ok) throw new Error(data.error || (res.status === 401 ? "登录已过期，请刷新页面重新登录" : res.status >= 500 ? `服务器出错了（${res.status}），请稍后重试` : "暂时无法回答，请重试"));
       setChatId(data.conversationId || chatId);
       setMessages((m) => [...m, { id: data.message?.id || `a-${Date.now()}`, role: "assistant", content: String(data.message?.content || "") }]);
       window.dispatchEvent(new Event(AI_CHATS_CHANGED));
     } catch (e) {
-      setMessages((m) => [...m, { id: `e-${Date.now()}`, role: "assistant", content: e instanceof Error ? e.message : "网络异常，请重试", error: true }]);
+      setMessages((m) => [...m, { id: `e-${Date.now()}`, role: "assistant", content: netMsg(e), error: true }]);
     }
     setBusy(false);
     inputRef.current?.focus();
@@ -265,6 +289,12 @@ export function XiaoweiPanel({
           </section>
         ))}
 
+        {agent.runs.length ? (
+          <div className="xw-msgs xw-agent">
+            <AgentRuns agent={agent} />
+          </div>
+        ) : null}
+
         {messages.length ? (
           <div className="xw-msgs">
             {messages.map((m) =>
@@ -287,7 +317,7 @@ export function XiaoweiPanel({
               </div>
             ) : null}
           </div>
-        ) : (
+        ) : agent.runs.length ? null : (
           <div className="xw-suggest">
             <span>你也可以问</span>
             {suggestions.map((s) => (
@@ -299,6 +329,10 @@ export function XiaoweiPanel({
         )}
       </div>
 
+      <div className="xw-tools">
+        <AgentModeChip on={agentOn} onChange={setAgentOn} />
+        {docPageId ? <span className="xw-muted">已关联当前文档{editing ? "（编辑中）" : ""}</span> : null}
+      </div>
       <form
         className="xw-input"
         onSubmit={(e) => {
@@ -310,7 +344,7 @@ export function XiaoweiPanel({
           ref={inputRef}
           rows={1}
           value={input}
-          placeholder="给小围发送消息…"
+          placeholder={agentOn ? "交代一件事，小围会自己查、自己做，写数据前先问你…" : docPageId ? "问问这篇文档，或让小围帮你改写某一段…" : "给小围发送消息…"}
           aria-label="给小围发送消息"
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={(e) => {
@@ -320,7 +354,7 @@ export function XiaoweiPanel({
             }
           }}
         />
-        <button type="submit" className="xw-send" disabled={!input.trim() || busy} aria-label="发送">
+        <button type="submit" className="xw-send" disabled={!input.trim() || busy || (agentOn && agent.busy)} aria-label="发送">
           <ArrowUp size={16} />
         </button>
       </form>

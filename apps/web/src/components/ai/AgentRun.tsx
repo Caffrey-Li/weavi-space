@@ -36,6 +36,7 @@ const TOOL_LABEL: Record<string, string> = {
   add_requirement_artifact: "挂载需求资料",
   run_skill: "执行个人能力",
   save_memory: "保存小围记忆",
+  update_doc_page: "修改文档",
 };
 const ARG_LABEL: Record<string, string> = {
   title: "标题",

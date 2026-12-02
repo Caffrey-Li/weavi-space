@@ -60,7 +60,11 @@ export async function startSkillDoc(session: SessionUser, body: Record<string, u
     const parent = await prisma.docPage.findFirst({ where: { id: String(body.parentId), projectId: spaceId, deletedAt: null }, select: { id: true } });
     parentId = parent?.id ?? null;
   }
-  const title = (String(body.title || "").trim() || `${sk.name} · ${new Date().toLocaleDateString("zh-CN")}`).slice(0, 200);
+  const firstLine = input
+    .split(/\r?\n/)
+    .map((l) => l.replace(/^#+\s*/, "").trim())
+    .find((l) => l.length >= 2 && l.length <= 50 && !/^(https?:\/\/|\{)/.test(l));
+  const title = (String(body.title || "").trim() || firstLine || `${sk.name} · ${new Date().toLocaleDateString("zh-CN")}`).slice(0, 200);
   const max = await prisma.docPage.aggregate({ where: { projectId: spaceId, parentId }, _max: { sortOrder: true } });
   const page = await prisma.docPage.create({
     data: { projectId: spaceId, parentId, title, body: "", statusTag: "draft", sortOrder: (max._max.sortOrder ?? -1) + 1, creatorId: session.id, updatedById: session.id },

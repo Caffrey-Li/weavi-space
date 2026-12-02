@@ -120,7 +120,7 @@ export async function autoCompact(
   goal: string,
   plan: AgentPlan | null,
   msgs: AgentMsg[],
-  opts?: { thresholdChars?: number; keepRecent?: number },
+  opts?: { thresholdChars?: number; keepRecent?: number; signal?: AbortSignal },
 ): Promise<{ messages: AgentMsg[]; compacted: boolean; inputTokens: number; outputTokens: number }> {
   const threshold = opts?.thresholdChars ?? AUTO_COMPACT_CHARS;
   const keepRecent = opts?.keepRecent ?? KEEP_RECENT_MESSAGES;
@@ -142,7 +142,7 @@ export async function autoCompact(
     `早期执行记录（共 ${older.length} 条消息）：\n${renderForSummary(older)}`,
   ].join("\n\n");
 
-  const out = await chatOnce(cred, model, sys, [{ role: "user", content: userPrompt }], 1800);
+  const out = await chatOnce(cred, model, sys, [{ role: "user", content: userPrompt }], 1800, opts?.signal);
   const summary = out.text.trim();
   if (!summary) return { messages: msgs, compacted: false, inputTokens: out.inputTokens, outputTokens: out.outputTokens };
 

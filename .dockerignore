@@ -19,6 +19,8 @@ docker-data
 docs/tasks
 .agents
 .claude
+.claude-shots
 .windsurf
 .cursor
+website
 *.log

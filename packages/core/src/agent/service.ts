@@ -79,7 +79,9 @@ export async function startTask(session: SessionUser, body: Record<string, unkno
   // 这段对话之前的内容作为背景（只取文字，最近 10 条）
   const history = await prisma.aiMessage.findMany({ where: { conversationId: conv.id }, orderBy: { createdAt: "desc" }, take: 10 });
   const transcript: AgentMsg[] = history.reverse().filter((m) => m.content).map((m) => ({ role: m.role === "assistant" ? "assistant" : "user", content: m.content }) as AgentMsg);
-  transcript.push({ role: "user", content: message });
+  // 12-01：从需求交付 / 文档页发起时带上当前页面的说明（只进模型上下文，不进对话标题和记录）
+  const context = String(body.context || "").trim().slice(0, 1500);
+  transcript.push({ role: "user", content: context ? `${context}\n\n${message}` : message });
 
   const userMsg = await prisma.aiMessage.create({ data: { conversationId: conv.id, role: "user", content: message } });
   const task = await prisma.agentTask.create({ data: { userId: session.id, conversationId: conv.id, goal: message, scope, projectId, credentialId, model, maxSteps: budget.maxSteps, maxTokens: budget.maxTokens, transcript: transcript as unknown as object[] } });

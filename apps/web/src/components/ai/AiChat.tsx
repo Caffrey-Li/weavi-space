@@ -13,6 +13,8 @@ import { useToast } from "@/components/ui/Toast";
 import { useConfirm } from "@/components/ui/Confirm";
 import { Modal, ModalCancelButton } from "@/components/ui/Modal";
 import { AI_CHATS_CHANGED, AI_TASKS_CHANGED } from "./AiNav";
+import { shouldUseAgentMode } from "@pm-collab/core/shared/agent-mode";
+import { StrengthTags } from "./ModelStrengths";
 import { ACTIVE, AgentRun, type AgentTaskView } from "./AgentRun";
 import { Markdown } from "./Markdown";
 import { XiaoweiAvatar, type XiaoweiState } from "./XiaoweiAvatar";
@@ -80,8 +82,9 @@ export function AiChat({ projects }: { projects: { id: string; name: string }[] 
   const [modelOpen, setModelOpen] = useState(false);
   const [local, setLocal] = useState<LocalFolder | null>(null);
   const [reading, setReading] = useState(false);
-  // 动手模式：小围自己调工具把事做完（读直接做，写先问）；开关记在本机
+  // 动手模式：小围自己调工具把事做完（读直接做，写先问）；用户显式关闭（"0"）时尊重选择不自动分流
   const [agentMode, setAgentMode] = useState(false);
+  const [agentExplicitOff, setAgentExplicitOff] = useState(false);
   const [tasks, setTasks] = useState<Record<string, AgentTaskView>>({});
   // 这次打开页面后才收到的回答（历史对话里的不挥手）
   const [freshIds, setFreshIds] = useState<Set<string>>(() => new Set());
@@ -105,45 +108,93 @@ export function AiChat({ projects }: { projects: { id: string; name: string }[] 
 
   useEffect(() => {
     try {
-      setAgentMode(localStorage.getItem("pm-ai-agent") === "1");
+      const saved = localStorage.getItem("pm-ai-agent");
+      setAgentMode(saved === "1");
+      setAgentExplicitOff(saved === "0");
     } catch {
       /* 读不到就用默认 */
     }
   }, []);
   function toggleAgent() {
-    setAgentMode((v) => {
-      try {
-        localStorage.setItem("pm-ai-agent", v ? "0" : "1");
-      } catch {
-        /* 忽略 */
-      }
-      return !v;
-    });
+    const next = !agentMode;
+    setAgentMode(next);
+    setAgentExplicitOff(!next);
+    try {
+      localStorage.setItem("pm-ai-agent", next ? "1" : "0");
+    } catch {
+      /* 忽略 */
+    }
   }
 
-  // 进行中的任务每 1.5 秒刷新一次；等你确认时不刷新（不占用模型，也不轮询）
+  // 进行中的任务优先通过 SSE 实时接收进度，断连或异常时自动降级为 1.5 秒轮询；等确认时不占连接
   const activeIds = Object.values(tasks)
     .filter((t) => t.status === "queued" || t.status === "running")
     .map((t) => t.id)
     .join(",");
   useEffect(() => {
     if (!activeIds) return;
-    const timer = setInterval(() => {
-      for (const id of activeIds.split(",")) {
+    const ids = activeIds.split(",");
+    const sources: EventSource[] = [];
+    const fallbackTimers = new Map<string, number>();
+
+    const stopPolling = (id: string) => {
+      const t = fallbackTimers.get(id);
+      if (t !== undefined) {
+        clearInterval(t);
+        fallbackTimers.delete(id);
+      }
+    };
+
+    const applyTask = (id: string, task: AgentTaskView) => {
+      setTasks((m) => ({ ...m, [id]: task }));
+      if (!["queued", "running"].includes(task.status)) stopPolling(id);
+      if (!ACTIVE.includes(task.status)) {
+        setMessages((list) => list.map((x) => (x.agentTaskId === id ? { ...x, content: task.result || task.error || x.content } : x)));
+        if (task.status === "done") router.refresh();
+      }
+    };
+
+    const startPolling = (id: string) => {
+      if (fallbackTimers.has(id)) return;
+      const timer = window.setInterval(() => {
         fetch(`/api/ai/agent/${encodeURIComponent(id)}`, { cache: "no-store" })
           .then((r) => (r.ok ? r.json() : null))
           .then((d) => {
-            if (!d?.task) return;
-            setTasks((m) => ({ ...m, [id]: d.task }));
-            if (!ACTIVE.includes(d.task.status)) {
-              setMessages((list) => list.map((x) => (x.agentTaskId === id ? { ...x, content: d.task.result || d.task.error || x.content } : x)));
-              if (d.task.status === "done") router.refresh();
-            }
+            if (d?.task) applyTask(id, d.task);
           })
           .catch(() => undefined);
+      }, 1500);
+      fallbackTimers.set(id, timer);
+    };
+
+    for (const id of ids) {
+      if (typeof EventSource === "undefined") {
+        startPolling(id);
+        continue;
       }
-    }, 1500);
-    return () => clearInterval(timer);
+      const es = new EventSource(`/api/ai/agent/${encodeURIComponent(id)}/stream`);
+      es.onmessage = (ev) => {
+        try {
+          const d = JSON.parse(ev.data) as { task?: AgentTaskView };
+          if (!d.task) return;
+          applyTask(id, d.task);
+          if (!["queued", "running"].includes(d.task.status)) es.close();
+        } catch {
+          // 忽略非 JSON 心跳
+        }
+      };
+      es.onerror = () => {
+        es.close();
+        startPolling(id);
+      };
+      sources.push(es);
+    }
+
+    return () => {
+      for (const es of sources) es.close();
+      for (const t of fallbackTimers.values()) clearInterval(t);
+      fallbackTimers.clear();
+    };
   }, [activeIds, router]);
 
   async function resolveTask(id: string, approve: boolean, note: string) {
@@ -260,29 +311,40 @@ export function AiChat({ projects }: { projects: { id: string; name: string }[] 
     setInput("");
     setMessages((m) => [...m, { id: `tmp-${Date.now()}`, role: "user", content: q }]);
     setBusy(true);
-    if (agentMode) {
+    // 统一入口自动意图分流：显式开启「动手模式」，或用户未手动关闭且识别出明确工具/写操作/文档生成意图时走 Agent
+    const autoRouted = !agentMode && !agentExplicitOff && shouldUseAgentMode(q, scope.kind);
+    const useAgent = agentMode || autoRouted;
+    if (useAgent) {
+      let fallbackToChat = false;
       try {
         const res = await fetch("/api/ai/agent", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ conversationId: chatId || undefined, message: q, scope: scope.kind === "none" ? "workspace" : scope.kind, projectId: scope.projectId, credentialId: picked.credentialId, model: picked.model }),
         });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(data.error || "暂时无法开始");
-        setTasks((m) => ({ ...m, [data.task.id]: data.task }));
-        setMessages((m) => [...m.filter((x) => !x.id.startsWith("tmp-")), data.userMessage, data.message]);
-        setFreshIds((f) => new Set(f).add(data.message.id));
-        if (!chatId) {
-          setTitle(q.slice(0, 30));
-          router.replace(`/ai?c=${data.conversationId}`, { scroll: false });
+        // 自动分流触发时，如遇体验账号（403）则静默降级回普通只读问答，不阻断体验
+        if (autoRouted && res.status === 403) {
+          fallbackToChat = true;
+        } else {
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) throw new Error(data.error || "暂时无法开始");
+          setTasks((m) => ({ ...m, [data.task.id]: data.task }));
+          setMessages((m) => [...m.filter((x) => !x.id.startsWith("tmp-")), data.userMessage, data.message]);
+          setFreshIds((f) => new Set(f).add(data.message.id));
+          if (!chatId) {
+            setTitle(q.slice(0, 30));
+            router.replace(`/ai?c=${data.conversationId}`, { scroll: false });
+          }
+          window.dispatchEvent(new Event(AI_CHATS_CHANGED));
         }
-        window.dispatchEvent(new Event(AI_CHATS_CHANGED));
       } catch (e) {
         setMessages((m) => [...m, { id: `err-${Date.now()}`, role: "assistant", content: e instanceof Error ? e.message : "网络异常", error: true }]);
       }
-      setBusy(false);
-      inputRef.current?.focus();
-      return;
+      if (!fallbackToChat) {
+        setBusy(false);
+        inputRef.current?.focus();
+        return;
+      }
     }
     try {
       const res = await fetch("/api/ai/conversations", {
@@ -380,6 +442,7 @@ export function AiChat({ projects }: { projects: { id: string; name: string }[] 
                       >
                         {o.label}
                         {o.disabled ? <span className="nv-ai-note"> · token 不足</span> : null}
+                        <StrengthTags model={o.model} compact />
                       </button>
                     ))}
                   </div>

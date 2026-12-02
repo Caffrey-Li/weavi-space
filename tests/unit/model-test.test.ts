@@ -32,6 +32,7 @@ describe("testOneModel", () => {
   it("Key 错误：带上厂商的报错", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => Response.json({ error: { message: "Authentication Fails, your api key is invalid" } }, { status: 401 })));
     const t = await testOneModel(cred, "m");
-    expect(t).toMatchObject({ ok: false, error: "Authentication Fails, your api key is invalid" });
+    expect(t).toMatchObject({ ok: false });
+    expect(t.error).toBe("模型 API Key 无效或已过期，请到「设置 · 我的模型」更换 Key（模型返回：Authentication Fails, your api key is invalid）");
   });
 });

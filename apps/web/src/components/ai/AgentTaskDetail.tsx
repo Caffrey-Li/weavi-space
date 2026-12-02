@@ -26,12 +26,41 @@ export function AgentTaskDetail({ id, projects }: { id: string; projects: { id: 
   useEffect(() => {
     void load();
   }, [load]);
-  // 进行中每 1.5 秒刷新；等确认时不轮询（挂起不占资源）
+  // 进行中优先通过 SSE 实时接收进度，断连时降级为 1.5 秒轮询；等确认时不占连接
+  const taskStatus = task?.status;
   useEffect(() => {
-    if (!task || !["queued", "running"].includes(task.status)) return;
-    const t = window.setTimeout(() => void load(), 1500);
-    return () => window.clearTimeout(t);
-  }, [task, load]);
+    if (!taskStatus || !["queued", "running"].includes(taskStatus)) return;
+    let timer: number | null = null;
+    const startPoll = () => {
+      if (timer !== null) return;
+      timer = window.setInterval(() => void load(), 1500);
+    };
+    if (typeof EventSource === "undefined") {
+      startPoll();
+      return () => {
+        if (timer !== null) clearInterval(timer);
+      };
+    }
+    const es = new EventSource(`/api/ai/agent/${encodeURIComponent(id)}/stream`);
+    es.onmessage = (ev) => {
+      try {
+        const d = JSON.parse(ev.data) as { task?: Detail };
+        if (!d.task) return;
+        setTask(d.task);
+        if (!["queued", "running"].includes(d.task.status)) es.close();
+      } catch {
+        // 忽略心跳
+      }
+    };
+    es.onerror = () => {
+      es.close();
+      startPoll();
+    };
+    return () => {
+      es.close();
+      if (timer !== null) clearInterval(timer);
+    };
+  }, [id, taskStatus, load]);
 
   async function post(path: string, body?: unknown) {
     const r = await fetch(`/api/ai/agent/${id}/${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });

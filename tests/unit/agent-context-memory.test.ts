@@ -1,5 +1,5 @@
-import { describe, expect, it, vi } from "vitest";
-import type { AgentMsg } from "@pm-collab/core/ai/providers";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { chatWithTools, isAbortError, type AgentMsg } from "@pm-collab/core/ai/providers";
 import { autoCompact, estimateChars, findSafeSplitIndex, formatPlan, microCompact, normalizePlan } from "@pm-collab/core/agent/context-manager";
 import { formatMemoryPrompt } from "@pm-collab/core/agent/memory";
 import { systemPrompt, toolLevel } from "@pm-collab/core/agent/loop";
@@ -120,5 +120,37 @@ describe("任务计划规范化与分层记忆拼装", () => {
     expect(prompt).toContain("长期记忆索引");
     expect(prompt).toContain("[m3]（个人·纠偏）周报偏好");
     expect(prompt).toContain("[m2]（项目·决策约定）接口风格");
+  });
+});
+
+describe("providers 429 指数退避重试与 AbortSignal 即时中止", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("遇到 HTTP 429 时自动退避重试并在恢复后正常返回", async () => {
+    let calls = 0;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
+      calls += 1;
+      if (calls === 1) {
+        return new Response(JSON.stringify({ error: { message: "rate limited" } }), {
+          status: 429,
+          headers: { "content-type": "application/json", "retry-after": "0.01" },
+        });
+      }
+      return new Response(JSON.stringify({ choices: [{ message: { content: "ok" }, finish_reason: "stop" }], usage: { prompt_tokens: 10, completion_tokens: 5 } }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    });
+    const res = await chatWithTools({ provider: "deepseek", apiKey: "k" }, "deepseek-chat", "sys", [{ role: "user", content: "hi" }], []);
+    expect(calls).toBe(2);
+    expect(res.text).toBe("ok");
+  });
+
+  it("已中止的 AbortSignal 直接抛出 AbortError 不发起请求", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    const ctrl = new AbortController();
+    ctrl.abort();
+    await expect(chatWithTools({ provider: "deepseek", apiKey: "k" }, "deepseek-chat", "sys", [{ role: "user", content: "hi" }], [], 2000, ctrl.signal)).rejects.toSatisfy(isAbortError);
+    expect(fetchSpy).not.toHaveBeenCalled();
   });
 });

@@ -6913,3 +6913,21 @@ button.nv-nav-item { width: 100%; text-align: left; }
 .doc-read > .nv-flow-docbar { border-bottom: 1px solid var(--doc-line-soft); background: var(--doc-fill); color: var(--doc-text-2); }
 .rqm-auth { display: inline-flex; align-items: center; height: 24px; margin-left: 4px; padding: 0 10px; border-radius: var(--nv-radius-sm); background: var(--nv-accent); color: var(--nv-text-on-accent); font-size: var(--nv-type-caption-size); font-weight: 500; }
 .rqm-auth:hover { filter: brightness(1.05); }
+
+/* 12-01 模型擅长能力标签（components/ai/ModelStrengths.tsx） */
+.nv-mstr { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 4px; font-family: var(--nv-font-sans, inherit); white-space: normal; }
+.nv-mstr i { display: inline-flex; align-items: center; height: 18px; padding: 0 6px; border-radius: 4px; background: var(--nv-accent-subtle); color: var(--nv-accent-text); font-size: 11px; font-style: normal; line-height: 18px; }
+.nv-mstr em { flex-basis: 100%; color: var(--nv-text-tertiary); font-size: 12px; font-style: normal; line-height: 1.5; }
+.nv-mstr.is-compact { margin-top: 2px; }
+.nv-mtest-name .nv-mstr { overflow: visible; }
+.nv-mtest-name:has(.nv-mstr) { white-space: normal; }
+.nv-mstr-toggle { display: inline-flex; align-items: center; gap: 8px; margin-bottom: 12px; color: var(--nv-text-secondary); font-size: var(--nv-type-caption-size, 13px); cursor: pointer; }
+.nv-models-pick label .nv-mstr { flex: none; margin: 0 0 0 4px; flex-wrap: nowrap; }
+.nv-dl-model-wrap { display: flex; min-width: 0; flex-direction: column; gap: 2px; }
+/* 12-01 需求交付 / 文档页的动手模式 */
+.nv-dl-agentchip { height: 24px; padding: 0 8px; font-size: 12px; }
+.nv-dl-agentrun { display: contents; }
+.nv-dl-agentres { margin-top: 6px; white-space: pre-wrap; }
+.nv-dl-err { color: var(--nv-danger-fg); }
+.xw-tools { display: flex; align-items: center; gap: 8px; padding: 0 16px 6px; font-size: 12px; }
+.xw-agent .nv-dl-msg { margin-bottom: 8px; }

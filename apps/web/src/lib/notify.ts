@@ -17,7 +17,7 @@ export async function notifyActivity(log: Log) {
   // 自动化规则（T27 二期）：先取调用上下文（这条动态是不是小围的操作写的、第几层），再异步匹配规则
   const agentCtx = currentAgentContext();
   ensureAgent();
-  void onActivityForRules(log, agentCtx).catch((e) => console.error("[自动化] 触发规则失败", e));
+  void onActivityForRules(log, agentCtx).catch((e: unknown) => console.error("[自动化] 触发规则失败", e));
   // T39 提测自动执行：需求进入「待测试」时，开了自动执行的需求交付自动发起一轮测试
   if (log.entityType === "requirement" && log.action === "status_changed" && log.toValue) {
     try {

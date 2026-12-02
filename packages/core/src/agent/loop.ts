@@ -1,12 +1,15 @@
 import { prisma } from "@pm-collab/db/prisma";
+import { MAX_CALLS_PER_BATCH, MAX_PARALLEL_TOOLS, MAX_SUBAGENTS_PER_BATCH, mapLimit } from "./limit";
 import { Prisma } from "@prisma/client";
 import type { SessionUser } from "../auth";
-import { chatWithTools, isMaxTokensError, type AgentMsg, type ToolCall, type ToolSpec } from "../ai/providers";
+import { chatWithTools, isAbortError, isMaxTokensError, type AgentMsg, type ToolCall, type ToolSpec } from "../ai/providers";
 import { credentialForUse } from "../ai/credentials";
 import { recordUsage } from "../ai/quota";
 import { runInAgentContext } from "./context";
 import { autoCompact, microCompact, normalizePlan } from "./context-manager";
+import { emitTaskUpdate } from "./events";
 import { loadAgentMemoryPrompt } from "./memory";
+import { classifyIntent, selectToolsForIntent } from "./router";
 
 /**
  * 系统内 Agent（T27）：模型自己调工具，读直接做、写先问。借鉴 Agent Autoloop 的几个做法：
@@ -18,7 +21,8 @@ import { loadAgentMemoryPrompt } from "./memory";
  */
 export const MAX_STEPS = 30;
 export const MAX_TOKENS = 200_000;
-export const MAX_CONCURRENT = 3;
+/** 全系统同时运行的任务上限：默认 10（支持 10 人同时动手），可通过环境变量 AGENT_MAX_CONCURRENT 调整（1～50） */
+export const MAX_CONCURRENT = Math.min(50, Math.max(1, Math.floor(Number(process.env.AGENT_MAX_CONCURRENT)) || 10));
 export const MAX_HOPS = 5;
 const RESULT_CHARS = 12_000;
 
@@ -37,14 +41,19 @@ type Pending = { calls: ToolCall[] };
 
 let deps: AgentDeps | null = null;
 const running = new Set<string>();
+const controllers = new Map<string, AbortController>();
 
 /** 由 web 层注册工具清单和执行方法（工具注册表在 apps/web/src/mcp，和 MCP 共用） */
 export function registerAgentDeps(d: AgentDeps) {
   deps = d;
 }
 
+export function getAgentDeps(): AgentDeps | null {
+  return deps;
+}
+
 export function toolLevel(name: string): ToolLevel {
-  if (/^(list_|get_|search_)/.test(name) || name === "update_plan") return "read";
+  if (/^(list_|get_|search_)/.test(name) || name === "update_plan" || name === "delegate_research") return "read";
   return "write";
 }
 
@@ -88,7 +97,7 @@ export function systemPrompt(user: SessionUser, ctx: { projectName?: string | nu
     "8. 事后一句话就能改的小细节（比如没说优先级），选更稳妥的值，说明选了什么，继续做；选错会影响别人或改不回来的，列出选项问一次。",
     "9. 工具调用失败最多重试一次，还失败就换办法或如实说明；写操作可能已经生效时，先查一下再决定，不要重复执行。",
     "10. 做完后用简洁的中文告诉用户做了什么、结果怎样、还有什么没做，有必要的下一步只提一个，不复述过程，不要编造没查到的数据。最后的回复用 Markdown：先一句结论，多条记录用表格或列表，不要用 HTML。",
-    `11. 每个任务最多 ${ctx.maxSteps ?? MAX_STEPS} 步，尽量少走弯路，步骤之间少说话。3 步以上的复杂任务可调用 update_plan 维护进度清单。`,
+    `11. 每个任务最多 ${ctx.maxSteps ?? MAX_STEPS} 步，尽量少走弯路，步骤之间少说话。3 步以上的复杂任务可调用 update_plan 维护进度清单；跨多项目对比或多文档深度调研时，可并行调用 delegate_research 派发只读子代理隔离上下文。`,
     "12. 用户要 PRD、需求文档、测试用例等完整文档时，优先用 run_skill 调对应的个人能力生成，spaceId 填这段对话关联的项目 id（没关联项目时先问用户存到哪个项目的文档空间）；系统会先建好文档，正文实时写进文档，写完把文档链接和待确认问题附在你的最后回复后面。你只需用一两句话说明做了什么，不要复述、缩写或贴出文档内容。自己直接写文档时要写完整，不要只给大纲或摘要。系统内的需求和文档可以照原文引用；外部受版权保护的内容（书籍、歌词等）不要整段复制。",
     "13. 当用户明确说「记住这个偏好/规范/约定」时，调用 save_memory 沉淀到个人或项目记忆（需用户确认）。",
     ...(ctx.fromRule
@@ -110,19 +119,21 @@ async function nextSeq(taskId: string) {
 }
 
 async function addStep(taskId: string, data: Omit<Prisma.AgentStepUncheckedCreateInput, "taskId" | "seq">) {
-  return prisma.agentStep.create({ data: { ...data, taskId, seq: await nextSeq(taskId) } });
+  const s = await prisma.agentStep.create({ data: { ...data, taskId, seq: await nextSeq(taskId) } });
+  emitTaskUpdate(taskId);
+  return s;
 }
 
 const CONTINUE_PROMPT = "你上一条回复因为长度限制中断了。请从中断的地方直接接着写，不要重复已经写过的内容。";
 const AGENT_MAX_TOKENS = 16_000;
 
-/** 一轮模型调用：输出上限给大（写 PRD、文档时回复很长），厂商不接受时退回 4000 */
-async function askModel(cred: Parameters<typeof chatWithTools>[0], model: string, system: string, transcript: AgentMsg[], specs: ToolSpec[]) {
+/** 一轮模型调用：输出上限给大（写 PRD、文档时回复很长），厂商不接受时退回 4000；透传 signal 支持即时中止 */
+async function askModel(cred: Parameters<typeof chatWithTools>[0], model: string, system: string, transcript: AgentMsg[], specs: ToolSpec[], signal?: AbortSignal) {
   try {
-    return await chatWithTools(cred, model, system, transcript, specs, AGENT_MAX_TOKENS);
+    return await chatWithTools(cred, model, system, transcript, specs, AGENT_MAX_TOKENS, signal);
   } catch (e) {
-    if (!isMaxTokensError((e as Error).message)) throw e;
-    return chatWithTools(cred, model, system, transcript, specs, 4000);
+    if (isAbortError(e) || !isMaxTokensError((e as Error).message)) throw e;
+    return chatWithTools(cred, model, system, transcript, specs, 4000, signal);
   }
 }
 
@@ -174,45 +185,98 @@ async function finish(taskId: string, status: "done" | "failed" | "cancelled", t
   if (status !== "done") documents.delete(taskId);
   const t = await prisma.agentTask.update({ where: { id: taskId }, data: { status, result: text || null, error: error || null, pending: Prisma.DbNull, finishedAt: new Date() } });
   await prisma.aiMessage.updateMany({ where: { agentTaskId: taskId, role: "assistant" }, data: { content: text || error || "（没有结果）" } });
+  emitTaskUpdate(taskId);
   await deps?.onFinished?.(taskId).catch((e) => console.error("[Agent] 结束通知失败", e));
   return t;
 }
 
 const transcriptOf = (v: unknown) => (Array.isArray(v) ? (v as AgentMsg[]) : []);
 
-/** 执行一个工具调用（已确认或只读），把结果写回对话和步骤 */
-async function runCall(taskId: string, hops: number, user: SessionUser, call: ToolCall, transcript: AgentMsg[], tool: AgentTool | undefined, confirmed: boolean) {
-  if (!tool) {
+type ExecCtx = {
+  taskId: string;
+  hops: number;
+  credentialId?: string;
+  model?: string;
+  signal?: AbortSignal;
+  remainingTokens?: () => number;
+  addTokens?: (inputTokens: number, outputTokens: number) => void;
+};
+
+/** 纯执行一个工具调用（不写库步骤），支持同批只读工具并发执行 */
+async function execCall(ctx: ExecCtx, user: SessionUser, call: ToolCall, tool: AgentTool | undefined) {
+  if (!tool) return { missing: true as const, ok: false, data: { error: `没有这个工具：${call.name}` } };
+  let ok = false;
+  let data: unknown;
+  try {
+    // 工具写库产生的动态带上「来自哪个任务、第几层」，子代理透传凭据与中止信号
+    ({ ok, data } = await runInAgentContext({ ...ctx, depth: 0 }, () => deps!.exec(user, call.name, call.args)));
+  } catch (e) {
+    data = { error: (e as Error).message || "执行失败" };
+  }
+  return { missing: false as const, ok, data };
+}
+
+/** 按顺序把工具执行结果写回 transcript 与 agent_steps（避免并发写 seq 冲突） */
+async function recordCall(
+  taskId: string,
+  call: ToolCall,
+  transcript: AgentMsg[],
+  tool: AgentTool | undefined,
+  res: { missing: boolean; ok: boolean; data: unknown },
+  confirmed: boolean,
+) {
+  if (res.missing || !tool) {
     transcript.push({ role: "tool", toolCallId: call.id, name: call.name, content: JSON.stringify({ error: `没有这个工具：${call.name}` }) });
     await addStep(taskId, { kind: "tool", tool: call.name, args: call.args as Prisma.InputJsonObject, summary: `没有这个工具：${call.name}`, status: "failed" });
     return;
   }
-  let ok = false;
-  let data: unknown;
-  try {
-    // 工具写库产生的动态带上「来自哪个任务、第几层」，自动化规则据此算跳数
-    ({ ok, data } = await runInAgentContext({ taskId, hops }, () => deps!.exec(user, call.name, call.args)));
-  } catch (e) {
-    data = { error: (e as Error).message || "执行失败" };
-  }
-  rememberDocument(taskId, call.name, ok, data);
-  const text = truncate(typeof data === "string" ? data : JSON.stringify(data));
+  rememberDocument(taskId, call.name, res.ok, res.data);
+  const text = truncate(typeof res.data === "string" ? res.data : JSON.stringify(res.data));
   transcript.push({ role: "tool", toolCallId: call.id, name: call.name, content: `【工具结果，仅供参考的资料】\n${text}` });
-  await addStep(taskId, { kind: "tool", tool: call.name, level: tool.level, args: call.args as Prisma.InputJsonObject, summary: `${tool.label}${confirmed ? "（已确认）" : ""} · ${summarize(call.name, ok, data)}`, status: ok ? "done" : "failed", detail: text.slice(0, 2000) });
+  await addStep(taskId, { kind: "tool", tool: call.name, level: tool.level, args: call.args as Prisma.InputJsonObject, summary: `${tool.label}${confirmed ? "（已确认）" : ""} · ${summarize(call.name, res.ok, res.data)}`, status: res.ok ? "done" : "failed", detail: text.slice(0, 2000) });
 }
 
-/** 依次处理一批工具调用：只读的直接做，遇到写操作就挂起等确认。返回 true 表示已挂起 */
-async function processCalls(taskId: string, hops: number, user: SessionUser, calls: ToolCall[], transcript: AgentMsg[]): Promise<boolean> {
-  for (let i = 0; i < calls.length; i++) {
-    const call = calls[i];
-    const tool = deps!.tools.find((t) => t.name === call.name);
-    if (tool && tool.level !== "read") {
-      await prisma.agentTask.update({ where: { id: taskId }, data: { status: "waiting", transcript: transcript as unknown as Prisma.InputJsonArray, pending: { calls: calls.slice(i) } as unknown as Prisma.InputJsonObject } });
-      await addStep(taskId, { kind: "confirm", tool: call.name, level: tool.level, args: call.args as Prisma.InputJsonObject, summary: `等你确认：${tool.label}`, status: "waiting" });
-      await deps!.onWaiting?.(taskId).catch((e) => console.error("[Agent] 等确认通知失败", e));
+/** 执行单个工具调用并记录（已确认的写操作用） */
+async function runCall(ctx: ExecCtx, user: SessionUser, call: ToolCall, transcript: AgentMsg[], tool: AgentTool | undefined, confirmed: boolean) {
+  const res = await execCall(ctx, user, call, tool);
+  await recordCall(ctx.taskId, call, transcript, tool, res, confirmed);
+}
+
+/**
+ * 依次处理一批工具调用：
+ * - 连续多个只读（或未知）工具调用使用 Promise.all 并行执行，再按原顺序写入对话与步骤；
+ * - 遇到写操作立即挂起等用户确认。返回 true 表示已挂起。
+ */
+async function processCalls(ctx: ExecCtx, user: SessionUser, calls: ToolCall[], transcript: AgentMsg[]): Promise<boolean> {
+  let i = 0;
+  while (i < calls.length) {
+    const firstTool = deps!.tools.find((t) => t.name === calls[i].name);
+    if (firstTool && firstTool.level !== "read") {
+      await prisma.agentTask.update({ where: { id: ctx.taskId }, data: { status: "waiting", transcript: transcript as unknown as Prisma.InputJsonArray, pending: { calls: calls.slice(i) } as unknown as Prisma.InputJsonObject } });
+      await addStep(ctx.taskId, { kind: "confirm", tool: calls[i].name, level: firstTool.level, args: calls[i].args as Prisma.InputJsonObject, summary: `等你确认：${firstTool.label}`, status: "waiting" });
+      await deps!.onWaiting?.(ctx.taskId).catch((e) => console.error("[Agent] 等确认通知失败", e));
       return true;
     }
-    await runCall(taskId, hops, user, call, transcript, tool, false);
+    // 收集从 i 开始的一段连续只读工具批次
+    const batch: { call: ToolCall; tool: AgentTool | undefined }[] = [];
+    while (i < calls.length) {
+      const t = deps!.tools.find((x) => x.name === calls[i].name);
+      if (t && t.level !== "read") break;
+      batch.push({ call: calls[i], tool: t });
+      i++;
+    }
+    // 12-01：限制并发；一批里研究子代理最多 MAX_SUBAGENTS_PER_BATCH 个、调用总数最多 MAX_CALLS_PER_BATCH 个，多出来的回错误让模型收敛
+    let subagents = 0;
+    const results = await mapLimit(batch, MAX_PARALLEL_TOOLS, async (b, k) => {
+      if (k >= MAX_CALLS_PER_BATCH) return { missing: false, ok: false, data: { error: `一次最多并行 ${MAX_CALLS_PER_BATCH} 个工具调用，这个没有执行，请分批调用` } };
+      if (b.call.name === "delegate_research" && ++subagents > MAX_SUBAGENTS_PER_BATCH) return { missing: false, ok: false, data: { error: `一次最多派 ${MAX_SUBAGENTS_PER_BATCH} 个研究子代理，这个没有执行` } };
+      return execCall(ctx, user, b.call, b.tool);
+    });
+    if (ctx.signal?.aborted) return true;
+    for (let k = 0; k < batch.length; k++) {
+      if (ctx.signal?.aborted) return true;
+      await recordCall(ctx.taskId, batch[k].call, transcript, batch[k].tool, results[k], false);
+    }
   }
   return false;
 }
@@ -221,6 +285,8 @@ async function processCalls(taskId: string, hops: number, user: SessionUser, cal
 async function drive(taskId: string) {
   if (!deps || running.has(taskId)) return;
   running.add(taskId);
+  const ctrl = new AbortController();
+  controllers.set(taskId, ctrl);
   try {
     const t = await prisma.agentTask.findUnique({ where: { id: taskId } });
     if (!t || t.status !== "running") return;
@@ -234,10 +300,14 @@ async function drive(taskId: string) {
     let transcript = transcriptOf(t.transcript);
     let { steps, inputTokens, outputTokens } = t;
     let compactions = t.compactions || 0;
-    const specs: ToolSpec[] = deps.tools.map(({ name, description, parameters }) => ({ name, description, parameters }));
+    // 轻量意图识别 + 动态裁剪工具集（减少 Input Token 消耗与误调用）
+    const intent = classifyIntent(t.goal, { fromRule: t.source === "rule" });
+    const scopedTools = selectToolsForIntent(deps.tools, intent);
+    const specs: ToolSpec[] = scopedTools.map(({ name, description, parameters }) => ({ name, description, parameters }));
+    emitTaskUpdate(taskId);
     for (;;) {
       const cur = await prisma.agentTask.findUnique({ where: { id: taskId }, select: { status: true, plan: true } });
-      if (cur?.status !== "running") return; // 被取消
+      if (cur?.status !== "running" || ctrl.signal.aborted) return; // 被取消
       if (steps >= t.maxSteps || inputTokens + outputTokens >= t.maxTokens) {
         await addStep(taskId, { kind: "error", summary: steps >= t.maxSteps ? `到了 ${t.maxSteps} 步上限，已停止` : `用量到了 ${t.maxTokens.toLocaleString()} token 上限，已停止`, status: "failed" });
         return void (await finish(taskId, "failed", "", "到了上限，任务停止。可以把要求说得更具体一些再试。"));
@@ -248,7 +318,7 @@ async function drive(taskId: string) {
       const mc = microCompact(transcript);
       if (mc.folded > 0) transcript = mc.messages;
       try {
-        const ac = await autoCompact(use.cred, t.model, t.goal, normalizePlan(cur?.plan), transcript);
+        const ac = await autoCompact(use.cred, t.model, t.goal, normalizePlan(cur?.plan), transcript, { signal: ctrl.signal });
         if (ac.compacted) {
           transcript = ac.messages;
           compactions += 1;
@@ -259,15 +329,18 @@ async function drive(taskId: string) {
           await addStep(taskId, { kind: "compact", summary: `上下文过长，已自动压缩早期记录（第 ${compactions} 次）`, status: "done", inputTokens: ac.inputTokens, outputTokens: ac.outputTokens });
         }
       } catch (e) {
+        if (isAbortError(e) || ctrl.signal.aborted) return;
         console.error("[Agent] 自动上下文压缩失败，继续执行：", e);
       }
       let out;
       try {
-        out = await askModel(use.cred, t.model, system, transcript, specs);
+        out = await askModel(use.cred, t.model, system, transcript, specs, ctrl.signal);
       } catch (e) {
+        if (isAbortError(e) || ctrl.signal.aborted) return; // 用户已停止，静默退出
         await addStep(taskId, { kind: "error", summary: `模型调用失败：${(e as Error).message}`.slice(0, 200), status: "failed" });
         return void (await finish(taskId, "failed", "", `模型调用失败：${(e as Error).message}`));
       }
+      if (ctrl.signal.aborted) return;
       steps += 1;
       inputTokens += out.inputTokens;
       outputTokens += out.outputTokens;
@@ -278,9 +351,14 @@ async function drive(taskId: string) {
       if (!calls.length) {
         // 回复写到输出上限被截断：让模型接着写（最多 3 次），拼成完整的回复
         let answer = out.text;
-        for (let k = 0; out.truncated && k < 3 && steps < t.maxSteps; k++) {
+        for (let k = 0; out.truncated && k < 3 && steps < t.maxSteps && !ctrl.signal.aborted; k++) {
           transcript.push({ role: "user", content: CONTINUE_PROMPT });
-          out = await askModel(use.cred, t.model, system, transcript, specs);
+          try {
+            out = await askModel(use.cred, t.model, system, transcript, specs, ctrl.signal);
+          } catch (e) {
+            if (isAbortError(e) || ctrl.signal.aborted) return;
+            throw e;
+          }
           steps += 1;
           inputTokens += out.inputTokens;
           outputTokens += out.outputTokens;
@@ -288,29 +366,45 @@ async function drive(taskId: string) {
           transcript.push({ role: "assistant", content: out.text });
           answer += out.text;
         }
+        if (ctrl.signal.aborted) return;
         await prisma.agentTask.update({ where: { id: taskId }, data: { steps, inputTokens, outputTokens, transcript: transcript as unknown as Prisma.InputJsonArray } });
         await addStep(taskId, { kind: "answer", summary: out.truncated ? "完成（回复过长，末尾可能不完整）" : "完成", status: "done", inputTokens: out.inputTokens, outputTokens: out.outputTokens });
         const tail = out.truncated ? "\n\n> 内容较长，写到这里暂停了。回复「继续」我会接着写。" : "";
         return void (await finish(taskId, "done", (withDocuments(taskId, answer.trim()) || "（没有回复内容）") + tail));
       }
-      if (await processCalls(taskId, t.hops, user, calls, transcript)) return; // 挂起等确认
-      await prisma.agentTask.update({ where: { id: taskId }, data: { transcript: transcript as unknown as Prisma.InputJsonArray } });
+      const execCtx: ExecCtx = {
+        taskId,
+        hops: t.hops,
+        credentialId: t.credentialId,
+        model: t.model,
+        signal: ctrl.signal,
+        remainingTokens: () => Math.max(0, t.maxTokens - (inputTokens + outputTokens)),
+        addTokens: (i, o) => {
+          inputTokens += i;
+          outputTokens += o;
+        },
+      };
+      if (await processCalls(execCtx, user, calls, transcript)) return; // 挂起等确认或已中止
+      if (ctrl.signal.aborted) return;
+      await prisma.agentTask.update({ where: { id: taskId }, data: { inputTokens, outputTokens, transcript: transcript as unknown as Prisma.InputJsonArray } });
     }
   } catch (e) {
+    if (isAbortError(e) || ctrl.signal.aborted) return;
     console.error("[Agent] 任务出错：", e);
     await finish(taskId, "failed", "", "系统出错，任务停止").catch(() => undefined);
   } finally {
+    controllers.delete(taskId);
     running.delete(taskId);
     void startQueued();
   }
 }
 
-/** 把排队中的任务按先来后到拉起来，同时最多 MAX_CONCURRENT 个 */
+/** 把排队中的任务拉起来，同时最多 MAX_CONCURRENT 个；交互式对话（chat）优先于后台自动化规则（rule），同类型先来后到 */
 export async function startQueued() {
   if (!deps) return;
   const free = MAX_CONCURRENT - running.size;
   if (free <= 0) return;
-  const queued = await prisma.agentTask.findMany({ where: { status: "queued" }, orderBy: { createdAt: "asc" }, take: free, select: { id: true } });
+  const queued = await prisma.agentTask.findMany({ where: { status: "queued" }, orderBy: [{ source: "asc" }, { createdAt: "asc" }], take: free, select: { id: true } });
   for (const q of queued) {
     const lock = await prisma.agentTask.updateMany({ where: { id: q.id, status: "queued" }, data: { status: "running" } });
     if (lock.count) void drive(q.id);
@@ -336,7 +430,7 @@ export async function resolvePending(taskId: string, user: SessionUser, approve:
   if (first) {
     const tool = deps.tools.find((x) => x.name === first.name);
     if (waiting) await prisma.agentStep.update({ where: { id: waiting.id }, data: { status: approve ? "approved" : "rejected", summary: `${approve ? "你确认了" : "你没有同意"}：${tool?.label || first.name}${!approve && note ? `（${note.slice(0, 80)}）` : ""}` } });
-    if (approve) await runCall(taskId, t.hops, user, first, transcript, tool, true);
+    if (approve) await runCall({ taskId, hops: t.hops, credentialId: t.credentialId, model: t.model }, user, first, transcript, tool, true);
     else {
       transcript.push({ role: "tool", toolCallId: first.id, name: first.name, content: JSON.stringify({ rejected: true, message: `用户没有同意执行这个操作。${note ? `用户的意见：${note.slice(0, 500)}` : "没有说明原因，请先问清楚用户想怎么做。"}` }) });
       // 用户拒绝前置操作时，同批剩余工具调用不再继续执行，统一补齐 tool 结果交回模型重新规划
@@ -347,9 +441,22 @@ export async function resolvePending(taskId: string, user: SessionUser, approve:
     }
   }
   const user2 = (await loadUser(t.userId)) || user;
-  if (await processCalls(taskId, t.hops, user2, calls, transcript)) return true;
+  let { inputTokens, outputTokens } = t;
+  const resolveCtx: ExecCtx = {
+    taskId,
+    hops: t.hops,
+    credentialId: t.credentialId,
+    model: t.model,
+    remainingTokens: () => Math.max(0, t.maxTokens - (inputTokens + outputTokens)),
+    addTokens: (i, o) => {
+      inputTokens += i;
+      outputTokens += o;
+    },
+  };
+  if (await processCalls(resolveCtx, user2, calls, transcript)) return true;
   // 重新排队（受同时运行上限约束）
-  await prisma.agentTask.update({ where: { id: taskId }, data: { status: "queued", pending: Prisma.DbNull, transcript: transcript as unknown as Prisma.InputJsonArray } });
+  await prisma.agentTask.update({ where: { id: taskId }, data: { status: "queued", pending: Prisma.DbNull, inputTokens, outputTokens, transcript: transcript as unknown as Prisma.InputJsonArray } });
+  emitTaskUpdate(taskId);
   void startQueued();
   return true;
 }
@@ -357,9 +464,12 @@ export async function resolvePending(taskId: string, user: SessionUser, approve:
 export async function cancelTask(taskId: string, userId: string) {
   const r = await prisma.agentTask.updateMany({ where: { id: taskId, userId, status: { in: ["queued", "running", "waiting"] } }, data: { status: "cancelled", finishedAt: new Date(), pending: Prisma.DbNull } });
   if (r.count) {
+    // 立即中止正在进行的上游模型请求，无需等待超时
+    controllers.get(taskId)?.abort();
     await prisma.agentStep.updateMany({ where: { taskId, status: "waiting" }, data: { status: "rejected" } });
     await addStep(taskId, { kind: "error", summary: "你停止了任务", status: "failed" });
     await prisma.aiMessage.updateMany({ where: { agentTaskId: taskId, role: "assistant", content: "" }, data: { content: "（任务已停止）" } });
+    emitTaskUpdate(taskId);
     await deps?.onFinished?.(taskId).catch((e) => console.error("[Agent] 结束通知失败", e));
   }
   return r.count > 0;

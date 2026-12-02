@@ -28,6 +28,7 @@ import {
   Shapes,
 } from "lucide-react";
 import { escapeHtml, sanitizeDocHtml } from "@/lib/doc-html";
+import { toggleXiaowei } from "@/components/ai/XiaoweiPanel";
 import { useConfirm } from "@/components/ui/Confirm";
 import { useToast } from "@/components/ui/Toast";
 import { RefPicker, useDismiss, usePopoverPosition, type RefItem } from "./RefPicker";
@@ -248,6 +249,14 @@ export function DocEditor({
   const editorRef = useRef<HTMLDivElement>(null);
   const titleRef = useRef<HTMLTextAreaElement>(null);
   const [title, setTitle] = useState(page.title);
+  // 12-01：打开编辑页时右侧展开小围 AI 对话（宽屏才自动打开；面板会关联这篇文档）
+  useEffect(() => {
+    // 外层 AppShell 的监听在子组件之后才挂上，延后一拍再发
+    const t = window.setTimeout(() => {
+      if (window.matchMedia("(min-width: 1280px)").matches) toggleXiaowei(true);
+    }, 0);
+    return () => window.clearTimeout(t);
+  }, []);
   const [save, setSave] = useState<SaveState>(page.draftSavedAt ? "saved" : "idle");
   const [savedAt, setSavedAt] = useState<Date | null>(page.draftSavedAt ? new Date(page.draftSavedAt) : null);
   const [, forceTick] = useState(0);

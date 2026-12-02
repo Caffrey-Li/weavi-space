@@ -23,13 +23,26 @@ RUN npm ci --no-audit --no-fund
 
 FROM deps AS build
 COPY . .
-RUN npx prisma generate && npm run build
+# 生产镜像封箱：将 Agent 核心源码强混淆并编译为 V8 字节码 (.jsc)，替换为极薄运行时加载壳后再构建，镜像中不保留 Agent 明文源码
+RUN npx prisma generate && ALLOW_SEAL_SOURCE=1 npm run build:agent-blackbox -- --seal && npm run verify:agent-blackbox && npm run build
 
 # 运行层：保留完整依赖（启动时要用 prisma CLI 执行迁移、tsx 创建初始管理员）
 FROM base AS runtime
 ENV NODE_ENV=production PORT=3000
 COPY --from=build --chown=node:node /app /app
-RUN mkdir -p /app/public/uploads /app/.data && chown -R node:node /app/public/uploads /app/.data \
+# 清理运行期不需要的黑箱构建脚本、源码 stub、单测与内部架构文档，防止旁路泄露
+RUN rm -rf \
+    /app/scripts/build-agent-blackbox.mjs \
+    /app/scripts/verify-agent-blackbox.mjs \
+    /app/packages/core/src/agent \
+    /app/tests \
+    /app/docs \
+    /app/HANDOFF.md \
+    /app/CLAUDE.md \
+    /app/AGENTS.md \
+    /app/GOLDWIND.md \
+  && find /app/apps/web/.next -name '*.map' -delete \
+  && mkdir -p /app/public/uploads /app/.data && chown -R node:node /app/public/uploads /app/.data \
   && chmod +x /app/docker/entrypoint.sh
 USER node
 EXPOSE 3000

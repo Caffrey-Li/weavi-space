@@ -11,6 +11,9 @@ import { refreshDocsTree } from "@/components/docs/DocsNav";
 import { scrollToRev, setLiveDoc, setRevisions, setRunLive, type Rev } from "./revisions";
 import { setPanelCover, setPanelMode, type PanelMode } from "./panel-mode";
 import { ReportStage, TestStage, testBusy, type Tests } from "./TestStages";
+import { StrengthTags, useShowStrengths } from "@/components/ai/ModelStrengths";
+import { AgentModeChip, AgentRuns, useDeliveryAgent, useDlAgentMode } from "./DeliveryAgent";
+import { modelStrengths } from "@pm-collab/core/shared/model-strengths";
 
 type Stage = "prd" | "cases";
 type View = Stage | "design" | "dev" | "test" | "report" | "online";
@@ -545,6 +548,8 @@ function DesignStage({ data, spaceId, skills, models, pick, setPick, credentialI
         ) : null}
       </section>
 
+      {data.canEdit ? <DesignAgent data={data} spaceId={spaceId} models={models} pick={pick} setPick={setPick} credentialId={credentialId} model={model} after={after} /> : null}
+
       <button type="button" className="btn-primary nv-dl-go" onClick={() => goStage("cases")}>
         设计完成，去生成测试用例
       </button>
@@ -702,8 +707,11 @@ type StageProps = {
 };
 
 function ModelSelect({ models, pick, setPick, id, compact }: { models: ModelOpt[] | null; pick: string; setPick: (v: string) => void; id: string; compact?: boolean }) {
-  return (
-    <select id={id} className={`input${compact ? " nv-dl-model-mini" : ""}`} value={pick} onChange={(e) => setPick(e.target.value)} aria-label="模型">
+  const [showStr] = useShowStrengths();
+  const cur = (models || []).find((o) => `${o.credentialId}|${o.model}` === pick);
+  const str = cur && showStr ? modelStrengths(cur.model) : null;
+  const sel = (
+    <select id={id} className={`input${compact ? " nv-dl-model-mini" : ""}`} value={pick} onChange={(e) => setPick(e.target.value)} aria-label="模型" title={str ? `擅长：${str.tags.join("、")}。${str.summary}` : undefined}>
       {!models?.length ? <option value="">{models ? "还没有模型（设置 · 我的模型）" : "正在加载模型…"}</option> : null}
       {(models || []).map((o) => (
         <option key={`${o.credentialId}|${o.model}`} value={`${o.credentialId}|${o.model}`} disabled={o.disabled}>
@@ -712,6 +720,13 @@ function ModelSelect({ models, pick, setPick, id, compact }: { models: ModelOpt[
         </option>
       ))}
     </select>
+  );
+  if (compact || !cur) return sel;
+  return (
+    <span className="nv-dl-model-wrap">
+      {sel}
+      <StrengthTags model={cur.model} />
+    </span>
   );
 }
 
@@ -982,7 +997,7 @@ function PrdStage({ data, spaceId, pageId, skills, models, pick, setPick, creden
           ) : null}
         </div>
       </div>
-      <Chat key={prefill} initialText={prefill} stage="prd" data={data} models={models} pick={pick} setPick={setPick} credentialId={credentialId} model={model} after={after} readOnly={!data.canEdit} locked={st === "confirmed"} placeholder="说说要怎么改，比如：解绑后会话立即失效" />
+      <Chat key={prefill} initialText={prefill} stage="prd" spaceId={spaceId} data={data} models={models} pick={pick} setPick={setPick} credentialId={credentialId} model={model} after={after} readOnly={!data.canEdit} locked={st === "confirmed"} placeholder="说说要怎么改，比如：解绑后会话立即失效" />
       <Modal open={ask} onClose={() => setAsk(false)} title="确认 PRD？">
         <div className="nv-dl-confirm">
           <p>确认后当前第 {prd?.version} 版会锁定，测试可以基于它生成用例。之后要改，需要先「重新打开」，已生成的用例会提示「依据已变更」。</p>
@@ -1119,12 +1134,12 @@ function CasesStage({ data, spaceId, skills, models, pick, setPick, credentialId
           ) : null}
         </div>
       </div>
-      <Chat stage="cases" data={data} models={models} pick={pick} setPick={setPick} credentialId={credentialId} model={model} after={after} readOnly={!data.canEdit} locked={st === "confirmed"} placeholder="比如：TC-07 删掉；补充网络断开的异常用例" />
+      <Chat stage="cases" spaceId={spaceId} data={data} models={models} pick={pick} setPick={setPick} credentialId={credentialId} model={model} after={after} readOnly={!data.canEdit} locked={st === "confirmed"} placeholder="比如：TC-07 删掉；补充网络断开的异常用例" />
     </>
   );
 }
 
-function Chat({ stage, data, models, pick, setPick, credentialId, model, after, readOnly, locked, placeholder, initialText = "" }: { stage: Stage; data: Data; models: ModelOpt[] | null; pick: string; setPick: (v: string) => void; credentialId: string; model: string; after: (refresh?: boolean) => Promise<void>; readOnly: boolean; locked: boolean; placeholder: string; initialText?: string }) {
+function Chat({ stage, spaceId, data, models, pick, setPick, credentialId, model, after, readOnly, locked, placeholder, initialText = "" }: { stage: Stage; spaceId: string; data: Data; models: ModelOpt[] | null; pick: string; setPick: (v: string) => void; credentialId: string; model: string; after: (refresh?: boolean) => Promise<void>; readOnly: boolean; locked: boolean; placeholder: string; initialText?: string }) {
   const toast = useToast();
   const id = useId();
   const [text, setText] = useState(initialText);
@@ -1133,6 +1148,9 @@ function Chat({ stage, data, models, pick, setPick, credentialId, model, after, 
   const [streamText, setStreamText] = useState("");
   const end = useRef<HTMLDivElement>(null);
   const deliveryId = data.delivery?.id || "";
+  // 12-01：动手模式（开关和发起逻辑见 DeliveryAgent.tsx）
+  const [agentOn, setAgentOn] = useDlAgentMode();
+  const agent = useDeliveryAgent({ projectId: spaceId, context: deliveryContext(data, stage), onDone: () => void after(true) });
   // T53：回复流式显示（服务端边收边放内存，这里轮询）
   useEffect(() => {
     if (!sending || !deliveryId) return;
@@ -1189,6 +1207,11 @@ function Chat({ stage, data, models, pick, setPick, credentialId, model, after, 
     const content = text.trim();
     if (!content || sending) return;
     if (!credentialId) return toast.error("请先选择模型（设置 · 我的模型里添加）");
+    if (agentOn) {
+      setText("");
+      if (!(await agent.start(content, credentialId, model))) setText(content);
+      return;
+    }
     setSending(content);
     setText("");
     try {
@@ -1320,6 +1343,7 @@ function Chat({ stage, data, models, pick, setPick, credentialId, model, after, 
             </div>
           </>
         ) : null}
+        <AgentRuns agent={agent} />
         <div ref={end} />
       </div>
       {readOnly ? null : (
@@ -1340,7 +1364,7 @@ function Chat({ stage, data, models, pick, setPick, credentialId, model, after, 
               rows={2}
               value={text}
               maxLength={4000}
-              placeholder={placeholder}
+              placeholder={agentOn ? "交代一件事，小围会自己查、自己改，写数据前先问你…" : placeholder}
               onChange={(e) => setText(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
@@ -1349,18 +1373,98 @@ function Chat({ stage, data, models, pick, setPick, credentialId, model, after, 
                 }
               }}
             />
-            <button type="submit" className="btn-primary nv-head-btn" disabled={!text.trim() || !!sending} aria-label="发送">
+            <button type="submit" className="btn-primary nv-head-btn" disabled={!text.trim() || !!sending || (agentOn && agent.busy)} aria-label="发送">
               <Send size={14} aria-hidden="true" />
             </button>
           </div>
           <div className="nv-dl-inputfoot">
             <ModelSelect id={`${id}-m`} models={models} pick={pick} setPick={setPick} compact />
-            <span>对话记录跟随本页保存，能看本页的人都能看到</span>
+            <AgentModeChip on={agentOn} onChange={setAgentOn} />
+            <span>{agentOn ? "动手模式：改文档、建 Bug 等写操作会先请你确认" : "对话记录跟随本页保存，能看本页的人都能看到"}</span>
           </div>
         </form>
       )}
     </>
   );
+}
+
+/** 12-01：原型设计环节的 AI 对话（只有动手模式：让小围对照 PRD 检查原型、改 PRD、记 Bug 等） */
+function DesignAgent({ data, spaceId, models, pick, setPick, credentialId, model, after }: { data: Data; spaceId: string; models: ModelOpt[] | null; pick: string; setPick: (v: string) => void; credentialId: string; model: string; after: (refresh?: boolean) => Promise<void> }) {
+  const fid = useId();
+  const [text, setText] = useState("");
+  const [agentOn, setAgentOn] = useDlAgentMode();
+  const agent = useDeliveryAgent({ projectId: spaceId, context: deliveryContext(data, "design"), onDone: () => void after(true) });
+  const send = async () => {
+    const q = text.trim();
+    if (!q) return;
+    setText("");
+    if (!(await agent.start(q, credentialId, model))) setText(q);
+  };
+  return (
+    <section className="nv-ds-sec" aria-labelledby={`${fid}-a`}>
+      <div className="nv-ds-head">
+        <h3 id={`${fid}-a`}>AI 对话</h3>
+        <AgentModeChip on={agentOn} onChange={setAgentOn} />
+      </div>
+      {agentOn ? (
+        <>
+          <div className="nv-dl-chat" aria-live="polite">
+            {agent.runs.length ? null : <p className="nv-dl-empty">交代一件事，比如「对照 PRD 检查原型漏了哪些状态」「把原型里登录页的问题记成 Bug」。改原型请用上面的「基于已有原型修改」。</p>}
+            <AgentRuns agent={agent} />
+          </div>
+          <form
+            className="nv-dl-input"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void send();
+            }}
+          >
+            <div className="nv-dl-inputbox">
+              <label htmlFor={`${fid}-t`} className="sr-only">
+                给小围的任务
+              </label>
+              <textarea
+                id={`${fid}-t`}
+                rows={2}
+                value={text}
+                maxLength={4000}
+                placeholder="交代一件事，小围会自己查、自己做，写数据前先问你…"
+                onChange={(e) => setText(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                    e.preventDefault();
+                    void send();
+                  }
+                }}
+              />
+              <button type="submit" className="btn-primary nv-head-btn" disabled={!text.trim() || agent.busy} aria-label="发送">
+                <Send size={14} aria-hidden="true" />
+              </button>
+            </div>
+            <div className="nv-dl-inputfoot">
+              <ModelSelect id={`${fid}-m`} models={models} pick={pick} setPick={setPick} compact />
+              <span>写操作会先请你确认</span>
+            </div>
+          </form>
+        </>
+      ) : (
+        <p className="nv-dl-hint is-small">打开「动手模式」后，可以让小围读 PRD 和原型资料，帮你检查、改文档、记 Bug。</p>
+      )}
+    </section>
+  );
+}
+
+/** 12-01：动手模式带给小围的当前页面说明 */
+function deliveryContext(data: Data, stage: Stage | "design") {
+  const name = stage === "prd" ? "需求文档（PRD）" : stage === "cases" ? "测试用例" : "原型设计";
+  const lines = [
+    `【当前位置】用户正在「需求交付」的${name}环节${data.source ? `，来源文档「${data.source.title}」（id：${data.source.id}）` : ""}。`,
+    data.prd ? `PRD 文档：「${data.prd.title}」（id：${data.prd.id}）。` : "",
+    data.cases ? `测试用例文档：「${data.cases.title}」（id：${data.cases.id}）。` : "",
+    data.design?.prototype ? `当前原型：第 ${data.design.prototype.version} 版（HTML）。` : "",
+    "要改文档时：先用 get_doc_page 读全文，再用 update_doc_page 提交修改后的完整正文（保留没要求改的部分）；改之前用一两句话说明改哪里。",
+  ];
+  return lines.filter(Boolean).join("\n");
 }
 
 /** T52：PRD 页上的修改条目（修订在正文里显示）：点击跳到正文；已应用的可以撤销 */

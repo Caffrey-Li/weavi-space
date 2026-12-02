@@ -43,8 +43,8 @@ const nextConfig = {
   distDir: process.env.NEXT_DIST_DIR || ".next",
   // 不暴露 X-Powered-By: Next.js
   poweredByHeader: false,
-  // 需求交付的测试执行器在服务端启动浏览器，playwright-core 不能被打包
-  serverExternalPackages: ["playwright-core"],
+  // 需求交付的测试执行器在服务端启动浏览器，playwright-core 不能被打包；bytenode 用于生产态加载 Agent 黑箱字节码 (.jsc)
+  serverExternalPackages: ["playwright-core", "bytenode"],
   experimental: {
     // 11-29 会议纪要录音最大 30 MB，proxy 默认只收 10 MB 请求体
     proxyClientMaxBodySize: "40mb",

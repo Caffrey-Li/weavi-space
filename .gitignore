@@ -11,6 +11,7 @@
 
 # next.js
 /.next/
+packages/core/dist/
 /out/
 
 # production

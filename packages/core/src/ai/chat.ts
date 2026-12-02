@@ -140,6 +140,25 @@ export async function deleteConversation(session: SessionUser, id: string) {
 }
 
 /** 发一条消息：{ conversationId?, message, scope, projectId?, credentialId, model } */
+/** 12-01：小围面板在文档页 / 编辑页打开时带上当前文档（能编辑的人看草稿，否则看已发布版本） */
+export async function openPageContext(session: SessionUser, pageId: unknown) {
+  if (typeof pageId !== "string" || !pageId || pageId.length > 64) return "";
+  try {
+    const { pageForWrite } = await import("../shared/docs-api");
+    const found = await pageForWrite(session, pageId, false);
+    if ("error" in found) return "";
+    const p = found.page;
+    if (p.deletedAt || p.kind === "board") return "";
+    const { canEditDocs } = await import("../shared/docs");
+    const { docPlainText } = await import("../shared/doc-html");
+    const draft = p.draftBody != null && (await canEditDocs(session, p.projectId));
+    const text = p.kind === "doc" ? docPlainText(String(draft ? p.draftBody : p.body)) : String(draft ? p.draftBody : p.body);
+    return `【用户当前打开的文档】「${draft ? p.draftTitle ?? p.title : p.title}」（id：${p.id}，第 ${p.version} 版${draft ? "，以下是未发布的草稿" : ""}）：\n${text.slice(0, 20_000)}${text.length > 20_000 ? "\n…（后面省略）" : ""}`;
+  } catch {
+    return "";
+  }
+}
+
 export async function sendMessage(session: SessionUser, body: Record<string, unknown>) {
   const message = String(body.message || "").trim().slice(0, 4000);
   if (!message) return result({ error: "请输入内容" }, { status: 400 });
@@ -164,7 +183,7 @@ export async function sendMessage(session: SessionUser, body: Record<string, unk
     buildContext(session, scope, projectId, body.localFiles, message),
     loadAgentMemoryPrompt(session, projectId).catch(() => ""),
   ]);
-  const fullContext = [memText, ctxText].filter(Boolean).join("\n\n");
+  const fullContext = [memText, await openPageContext(session, body.pageId), ctxText].filter(Boolean).join("\n\n");
   let out;
   try {
     // 让 AI 写 PRD、文档时回复会很长：上限给大，截断时自动续写
