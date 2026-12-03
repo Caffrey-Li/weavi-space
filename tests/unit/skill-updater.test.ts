@@ -28,6 +28,9 @@ function fakeGithub(version: string, extra: Record<string, string> = {}) {
     "skills/caffrey-test-runner/SKILL.md": "---\nname: caffrey-test-runner\n---\n新版测试说明",
     "skills/caffrey-test-runner/VERSION": `${version}\n`,
     "skills/caffrey-test-runner/references/results.md": "上线结论",
+    "skills/caffrey-prototype/SKILL.md": "---\nname: caffrey-prototype\n---\n交互原型说明",
+    "skills/caffrey-prototype/VERSION": `${version}\n`,
+    "skills/caffrey-prototype/assets/template.html": "<!doctype html>",
     ...extra,
   };
   const calls: string[] = [];
@@ -73,7 +76,8 @@ describe("检查并更新", () => {
     const { f } = fakeGithub("99.0.0");
     const rec = await checkAndUpdate({ fetcher: f, by: "u1" });
     expect(rec.ok).toBe(true);
-    expect(rec.updated).toHaveLength(2);
+    expect(rec.updated).toHaveLength(3);
+    expect(skillFiles()["caffrey-prototype/assets/template.html"]).toBe("<!doctype html>");
     expect(skillVersions()["caffrey-prd-plus"]).toBe("99.0.0");
     const files = skillFiles();
     expect(files["caffrey-prd-plus/SKILL.md"]).toContain("新版 PRD 说明");

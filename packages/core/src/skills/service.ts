@@ -23,6 +23,7 @@ export { enterpriseOfUser };
 const COMMON = "所有输出使用中文，先给结论再给细节，结构清晰，用 Markdown 小标题和列表；不确定的地方列成「待确认问题」，不要编造事实。";
 const PRD = "caffrey-prd-plus";
 const RUNNER = "caffrey-test-runner";
+const PROTO = "caffrey-prototype";
 const WIKI = WIKI_SKILL_NAME;
 type Builtin = { key: string; name: string; description: string; skill: string; files: string[]; task: string };
 export const BUILTIN_SKILLS: readonly Builtin[] = [
@@ -30,6 +31,7 @@ export const BUILTIN_SKILLS: readonly Builtin[] = [
   { key: "prd", name: "PRD 生成", description: "按 caffrey-prd-plus 整理成开发、测试可直接执行的中文 PRD（模板、字段规范、章节矩阵、质量自检、线框图）", skill: PRD, files: ["SKILL.md", "references/prd-template.md", "references/field-spec.md", "references/section-matrix.md", "references/quality-checklist.md", "references/types/_index.md", "references/industries/_index.md", "references/wireframe.md", "references/diagrams.md"], task: "按「新建 PRD」模式直接写出完整 PRD：需求类型和章节按章节矩阵选，页面配文本线框图，流程用 Mermaid；没法当面确认的问题写进文末「待确认问题」，并按你的建议先写进正文。写完按质量自检清单自查，不合格的地方直接改好。" },
   { key: "user-stories", name: "拆用户故事", description: "按 caffrey-prd-plus 把 PRD 或需求拆成用户故事和验收标准", skill: PRD, files: ["SKILL.md", "references/user-stories.md"], task: "按「拆用户故事」模式输出用户故事和验收标准。" },
   { key: "prototype", name: "原型图生成", description: "按 caffrey-prd-plus 的原型规范生成一份可交互的高保真单文件 HTML 原型（真实视觉、页面路由、表单校验、增删改、弹窗和加载 / 空 / 错误状态都能操作）", skill: PRD, files: ["SKILL.md", "references/prototype.md", "references/weavi-hifi-prototype.md"], task: "按「出原型图」模式，遵照 references/weavi-hifi-prototype.md 生成一个可交互的高保真单文件 HTML 原型：内联 CSS 和内联原生 JS，不引用任何外部资源；主流程能从头点到尾，数据会随操作变化。只输出 HTML 代码本身（从 <!doctype html> 开始），不要解释。" },
+  { key: "interactive-prototype", name: "交互原型生成", description: "按 caffrey-prototype 根据 PRD、一句话需求或截图生成像真产品一样能操作的单文件 HTML 原型：页面跳转、弹窗、表单校验、筛选、提交成功 / 失败、空状态和异常场景切换；元素按测试用例写法命名，可用 caffrey-test-runner 在原型上跑用例", skill: PROTO, files: ["SKILL.md", "references/interaction.md", "references/design.md", "references/testability.md", "assets/template.html"], task: "按 caffrey-prototype 输出一个完整的单文件 HTML 交互原型（以 assets/template.html 为骨架），直接给出 ```html 代码块；页面、弹窗、表单和数据场景都要能操作；最后列出原型里覆盖的页面和场景，以及需要确认的点。" },
   { key: "test-cases", name: "测试用例生成", description: "按 caffrey-prd-plus 的测试用例规范从 PRD 生成用例（覆盖正常、边界、异常、权限），步骤可被 caffrey-test-runner 执行", skill: PRD, files: ["SKILL.md", "references/test-cases.md"], task: "按「生成测试用例」模式输出测试用例：先给飞书表格格式的用例表，再给可执行的 YAML；最后列出覆盖不到或需要确认的点。" },
   { key: "prd-review", name: "检查 PRD", description: "按 caffrey-prd-plus 检查已有 PRD（包括别人写的、其他格式的）：完整性、确定性、一致性、可测试性，给出能否进入开发的结论", skill: PRD, files: ["SKILL.md", "references/prd-review.md", "references/quality-checklist.md", "references/types/_index.md", "references/industries/_index.md"], task: "按「检查 PRD」模式只出检查报告：先写能否进入开发的结论，再按完整性、确定性、一致性、可测试性列问题（位置、问题、建议改法），最后列需要用户确认的问题。不要直接输出修订版。" },
   { key: "test-plan", name: "测试方案生成", description: "按 caffrey-prd-plus 根据定稿或已有 PRD 生成网页 Agent 测试方案：范围、执行条件、执行顺序、安全与中断、结果与上线结论", skill: PRD, files: ["SKILL.md", "references/test-plan.md", "references/test-cases.md"], task: "按「生成测试用例」模式里的 Agent 测试方案输出一份测试方案（不需要同时输出全部用例）：依据与范围、执行条件、执行顺序与操作、安全与中断、结果与交付；PRD 里影响测试的缺口列在最前面并给出建议答案。" },

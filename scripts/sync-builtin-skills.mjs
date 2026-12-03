@@ -12,7 +12,7 @@ import os from "node:os";
 
 let root = process.argv[2] || path.join(os.homedir(), ".claude", "skills");
 if (fs.existsSync(path.join(root, "skills", "caffrey-prd-plus", "SKILL.md"))) root = path.join(root, "skills");
-const SKILLS = ["caffrey-prd-plus", "caffrey-test-runner"];
+const SKILLS = ["caffrey-prd-plus", "caffrey-test-runner", "caffrey-prototype"];
 const here = path.dirname(new URL(import.meta.url).pathname);
 const builtinDir = path.join(here, "..", "packages", "core", "src", "skills", "builtin");
 
@@ -21,7 +21,8 @@ const walk = (d) =>
     const p = path.join(d, e.name);
     if (e.name.startsWith(".")) return [];
     if (e.isDirectory()) return e.name === "scripts" ? [] : walk(p);
-    return /\.(md|ts)$/.test(e.name) || e.name === "VERSION" ? [p] : [];
+    // 12-02：caffrey-prototype 的 assets/template.html 是原型骨架，也要带上
+    return /\.(md|ts)$/.test(e.name) || e.name === "VERSION" || (/\.html$/.test(e.name) && p.includes(`${path.sep}assets${path.sep}`)) ? [p] : [];
   });
 
 const out = { files: {}, versions: {}, overlay: {} };

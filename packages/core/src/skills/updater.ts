@@ -35,7 +35,7 @@ export function allowedPath(path: string, skill: string): string | null {
   if (!rel || rel.includes("..") || rel.split("/").some((s) => !s || s.startsWith("."))) return null;
   if (rel.startsWith("scripts/")) return null;
   if (!/^[\w./-]+$/.test(rel)) return null;
-  return rel === "VERSION" || /\.(md|ts)$/.test(rel) ? rel : null;
+  return rel === "VERSION" || /\.(md|ts)$/.test(rel) || (rel.startsWith("assets/") && rel.endsWith(".html")) ? rel : null;
 }
 
 async function getText(f: Fetcher, url: string, accept?: string) {

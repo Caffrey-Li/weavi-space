@@ -6,7 +6,7 @@ import { WIKI_SKILL_FILES, WIKI_SKILL_NAME, WIKI_SKILL_VERSION } from "./builtin
  * 内置 skill 的当前内容：随代码发布的保底版本（builtin/content.ts）+ 服务端从 GitHub 下载的新版本（builtin_skill_packs），
  * 哪个版本号高用哪个；本项目补充的文件（OVERLAY_FILES）叠加在最上面。多进程部署时各进程每分钟从库里刷新一次。
  */
-export const BUILTIN_SKILL_NAMES = ["caffrey-prd-plus", "caffrey-test-runner"] as const;
+export const BUILTIN_SKILL_NAMES = ["caffrey-prd-plus", "caffrey-test-runner", "caffrey-prototype"] as const;
 
 export type SkillPackInfo = { skill: string; version: string; source: "bundled" | "online"; commit: string | null; fetchedAt: string | null; bundledVersion: string };
 type Pack = { version: string; source: "bundled" | "online"; commit: string | null; fetchedAt: Date | null; files: Record<string, string> };
